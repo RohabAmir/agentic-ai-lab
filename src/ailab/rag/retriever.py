@@ -9,12 +9,24 @@ from collections.abc import Sequence
 from ailab.vectordb import VectorStore
 
 from .chunking import Chunk
-from .embeddings import Embedder, tokenize
+from .embeddings import Embedder, embed_query, tokenize
+
+# Common English function words. Without this, BM25 matches queries such as
+# "can I do X with my account" on "can", "i", "with" and "my".
+STOPWORDS = frozenset(
+    """a about after all also am an and any are as at be been before being but by can could did do
+    does doing for from had has have having he her here hers him his how i if in into is it its
+    just me more most my no nor not now of off on once only or other our ours out over own same
+    she should so some such than that the their them then there these they this those through to
+    too under until up very was we were what when where which while who whom why will with would
+    you your yours""".split()
+)
 
 
 class BM25:
-    def __init__(self, k1: float = 1.5, b: float = 0.75):
+    def __init__(self, k1: float = 1.5, b: float = 0.75, stopwords: frozenset[str] = STOPWORDS):
         self.k1, self.b = k1, b
+        self.stopwords = stopwords
         self.ids: list[str] = []
         self.tfs: list[Counter[str]] = []
         self.lengths: list[int] = []
@@ -22,19 +34,22 @@ class BM25:
 
     def add(self, ids: Sequence[str], texts: Sequence[str]) -> None:
         for id_, text in zip(ids, texts, strict=True):
-            tokens = tokenize(text)
+            tokens = self._tokens(text)
             tf = Counter(tokens)
             self.ids.append(id_)
             self.tfs.append(tf)
             self.lengths.append(len(tokens))
             self.df.update(tf.keys())
 
+    def _tokens(self, text: str) -> list[str]:
+        return [t for t in tokenize(text) if t not in self.stopwords]
+
     def search(self, query: str, k: int = 5) -> list[tuple[str, float]]:
         n = len(self.ids)
         if not n:
             return []
         avg = sum(self.lengths) / n
-        terms = tokenize(query)
+        terms = set(self._tokens(query))
         scored = []
         for id_, tf, length in zip(self.ids, self.tfs, self.lengths, strict=True):
             score = 0.0
@@ -50,17 +65,37 @@ class BM25:
         return scored[:k]
 
 
-def reciprocal_rank_fusion(rankings: Sequence[Sequence[str]], k: int = 60) -> list[tuple[str, float]]:
-    """Combine several ranked lists without needing comparable scores."""
+def reciprocal_rank_fusion(
+    rankings: Sequence[Sequence[str]], k: int = 60, weights: Sequence[float] | None = None
+) -> list[tuple[str, float]]:
+    """Combine several ranked lists without needing comparable scores.
+
+    ``weights`` scales each list's contribution, e.g. trust dense retrieval more."""
+    weights = weights or [1.0] * len(rankings)
     fused: dict[str, float] = {}
-    for ranking in rankings:
+    for ranking, w in zip(rankings, weights, strict=True):
         for rank, id_ in enumerate(ranking):
-            fused[id_] = fused.get(id_, 0.0) + 1.0 / (k + rank + 1)
+            fused[id_] = fused.get(id_, 0.0) + w / (k + rank + 1)
     return sorted(fused.items(), key=lambda x: -x[1])
 
 
 class HybridRetriever:
-    def __init__(self, embedder: Embedder, store: VectorStore | None = None):
+    """Retrieves chunks by ``mode``: "hybrid" (dense + BM25 fused with RRF),
+    "dense" (vectors only) or "sparse" (BM25 only)."""
+
+    MODES = ("hybrid", "dense", "sparse")
+
+    def __init__(
+        self,
+        embedder: Embedder,
+        store: VectorStore | None = None,
+        mode: str = "hybrid",
+        dense_weight: float = 1.0,
+    ):
+        if mode not in self.MODES:
+            raise ValueError(f"mode must be one of {self.MODES}")
+        self.mode = mode
+        self.dense_weight = dense_weight
         self.embedder = embedder
         self.store = store or VectorStore(embedder.dim)
         self.bm25 = BM25()
@@ -76,8 +111,14 @@ class HybridRetriever:
         self.chunks.update({c.id: c for c in chunks})
 
     def retrieve(self, query: str, k: int = 4, candidates: int = 20, where=None) -> list[Chunk]:
-        dense = [r.id for r in self.store.search(self.embedder.embed([query])[0], candidates, where)]
+        if self.mode == "sparse" and not where:
+            return [self.chunks[i] for i, _ in self.bm25.search(query, k)]
+        dense = [r.id for r in self.store.search(embed_query(self.embedder, query), candidates, where)]
+        if self.mode == "dense":
+            return [self.chunks[i] for i in dense[:k]]
         allowed = set(dense) if where else None
         sparse = [i for i, _ in self.bm25.search(query, candidates) if allowed is None or i in allowed]
-        fused = reciprocal_rank_fusion([dense, sparse])
+        if self.mode == "sparse":
+            return [self.chunks[i] for i in sparse[:k]]
+        fused = reciprocal_rank_fusion([dense, sparse], weights=[self.dense_weight, 1.0])
         return [self.chunks[i] for i, _ in fused[:k]]

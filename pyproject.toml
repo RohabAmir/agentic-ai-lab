@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]
+neural = ["sentence-transformers>=3"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ailab"]

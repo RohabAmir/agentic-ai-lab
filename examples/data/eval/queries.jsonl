@@ -1,0 +1,40 @@
+{"query": "How long do I have to request a refund?", "relevant": ["refunds"], "tag": "keyword"}
+{"query": "Which payment methods do you accept?", "relevant": ["payment-methods"], "tag": "keyword"}
+{"query": "How do I enable SAML single sign-on?", "relevant": ["sso"], "tag": "keyword"}
+{"query": "What is the API rate limit on the Pro plan?", "relevant": ["api-rate-limits", "plans"], "tag": "keyword"}
+{"query": "How do I verify the webhook signature?", "relevant": ["webhooks"], "tag": "keyword"}
+{"query": "Export projects as CSV or JSON", "relevant": ["data-export"], "tag": "keyword"}
+{"query": "How long do deleted projects stay in the trash?", "relevant": ["data-retention"], "tag": "keyword"}
+{"query": "Is there a Slack integration?", "relevant": ["integrations"], "tag": "keyword"}
+{"query": "Does the mobile app support offline mode?", "relevant": ["mobile-app"], "tag": "keyword"}
+{"query": "Where can I see the service status page?", "relevant": ["status-incidents"], "tag": "keyword"}
+{"query": "How do I rotate an API token?", "relevant": ["api-tokens"], "tag": "keyword"}
+{"query": "Require two-factor authentication for all members", "relevant": ["two-factor"], "tag": "keyword"}
+{"query": "Forgot password reset link expired", "relevant": ["password-reset"], "tag": "keyword"}
+{"query": "Annual subscription discount", "relevant": ["billing-cycles"], "tag": "keyword"}
+{"query": "What does the Enterprise plan include?", "relevant": ["plans"], "tag": "keyword"}
+{"query": "Add a VAT number to my invoices", "relevant": ["billing-cycles"], "tag": "keyword"}
+{"query": "HTTP 429 Too Many Requests", "relevant": ["api-rate-limits"], "tag": "keyword"}
+{"query": "SEPA direct debit", "relevant": ["payment-methods"], "tag": "keyword"}
+{"query": "WebAuthn hardware security key", "relevant": ["two-factor"], "tag": "keyword"}
+{"query": "Audit logs retention period", "relevant": ["data-retention", "plans"], "tag": "keyword"}
+{"query": "Can I get my money back if I change my mind?", "relevant": ["refunds"], "tag": "paraphrase"}
+{"query": "My card was declined, what happens to my account?", "relevant": ["payment-methods"], "tag": "paraphrase"}
+{"query": "Let employees log in with our company Okta accounts", "relevant": ["sso"], "tag": "paraphrase"}
+{"query": "I'm being throttled when calling your endpoints too fast", "relevant": ["api-rate-limits"], "tag": "paraphrase"}
+{"query": "Get notified on my server whenever something changes", "relevant": ["webhooks"], "tag": "paraphrase"}
+{"query": "Download a full copy of everything we have stored with you", "relevant": ["data-export"], "tag": "paraphrase"}
+{"query": "I accidentally removed something important, can it be recovered?", "relevant": ["data-retention"], "tag": "paraphrase"}
+{"query": "Connect the tool our engineers use for code reviews", "relevant": ["integrations"], "tag": "paraphrase"}
+{"query": "Can I keep working on a plane with no internet?", "relevant": ["mobile-app"], "tag": "paraphrase"}
+{"query": "Is the platform down right now?", "relevant": ["status-incidents"], "tag": "paraphrase"}
+{"query": "A secret key leaked in our repo, what should we do?", "relevant": ["api-tokens"], "tag": "paraphrase"}
+{"query": "Add an extra layer of login protection besides a password", "relevant": ["two-factor"], "tag": "paraphrase"}
+{"query": "I can't get into my account anymore", "relevant": ["password-reset"], "tag": "paraphrase"}
+{"query": "Is it cheaper to pay once a year?", "relevant": ["billing-cycles"], "tag": "paraphrase"}
+{"query": "How much does it cost per person?", "relevant": ["plans"], "tag": "paraphrase"}
+{"query": "When will I receive my bill each month?", "relevant": ["billing-cycles"], "tag": "paraphrase"}
+{"query": "What happens to our information after we cancel?", "relevant": ["data-retention"], "tag": "paraphrase"}
+{"query": "Can our finance team pay with a purchase order?", "relevant": ["payment-methods"], "tag": "paraphrase"}
+{"query": "Do you guarantee availability for large customers?", "relevant": ["plans"], "tag": "paraphrase"}
+{"query": "Will you explain what went wrong after a big outage?", "relevant": ["status-incidents"], "tag": "paraphrase"}

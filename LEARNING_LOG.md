@@ -4,6 +4,31 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-11-26 - Neural embeddings and a retrieval eval
+
+**Built**
+- `SentenceTransformerEmbedder` (MiniLM, BGE, ...) with a query-only prefix for models
+  trained with an instruction, plus dense / sparse / hybrid modes on the retriever.
+- An eval harness (hit@k, recall@k, MRR, nDCG@k, per-tag breakdown, failure listing) and a
+  40-query labelled set split into keyword and paraphrase queries.
+
+**Learned**
+- Neural dense retrieval took MRR from 0.65 (BM25) to 0.94, almost all of it on paraphrases
+  (0.31 -> 0.89). Keyword queries were already solved by every method.
+- My BM25 had no stopword list, so "can I ... with my ..." matched unrelated docs. The
+  failure listing found it; fixing it lifted hybrid MRR from 0.79 to 0.83.
+- Hybrid with RRF still lost to pure dense here. With k=60 the rank terms are nearly flat,
+  so agreement between lists beats rank, and BM25's noisy matches outvote the dense
+  ranking. Weighting dense 3:1 barely helped. Hybrid is a default to test, not to assume.
+- Read the misses, not just the averages: per-query failures explained every metric change.
+- Hugging Face's Xet download client needed hosts outside my sandbox's allowlist;
+  `HF_HUB_DISABLE_XET=1` falls back to plain HTTPS.
+
+**Next**
+- Add a cross-encoder reranker and measure whether it rescues the hybrid ranking.
+
+---
+
 ## 2026-11-26 - HNSW index from scratch
 
 **Built**

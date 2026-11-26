@@ -7,7 +7,7 @@ LangChain, LangGraph, LlamaIndex, FAISS and Pinecone do under the hood.
 | Module | What's inside | Concepts |
 |---|---|---|
 | [`vectordb`](src/ailab/vectordb) | NumPy vector store + IVF and HNSW approximate indexes | cosine/dot/L2, metadata filters, upserts, persistence, k-means, HNSW graphs, recall vs. scan cost |
-| [`rag`](src/ailab/rag) | End-to-end RAG pipeline | recursive chunking with overlap, embeddings, BM25, hybrid search, reciprocal rank fusion, cited & grounded answers |
+| [`rag`](src/ailab/rag) | End-to-end RAG pipeline + retrieval eval | recursive chunking with overlap, hashing and neural embeddings (sentence-transformers), BM25, hybrid search, weighted RRF, cited & grounded answers, recall@k / MRR / nDCG |
 | [`orchestration`](src/ailab/orchestration) | A small LangGraph-style state-graph engine | nodes/edges, conditional routing, cycles, checkpoints, retries, human-in-the-loop interrupts, Mermaid export |
 | [`agents`](src/ailab/agents) | Tool-using agent + supervisor/worker multi-agent system | hand-written agent loop, parallel tool calls, tool errors, turn limits, agents-as-tools delegation |
 | [`automations`](src/ailab/automations) | Support-ticket triage workflow | structured outputs (Pydantic), RAG-drafted replies, escalation, human review |
@@ -55,7 +55,8 @@ graph TD
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                      # 25 tests, fully offline
+pytest                      # fully offline, no API key or model download needed
+pip install -e ".[neural]"  # optional: sentence-transformers for neural embeddings
 ```
 
 Run the demos offline, or with Claude by setting `ANTHROPIC_API_KEY`:
@@ -64,8 +65,31 @@ Run the demos offline, or with Claude by setting `ANTHROPIC_API_KEY`:
 python examples/rag_demo.py "How do I enable SSO?" --offline
 python examples/multi_agent_demo.py "Write a customer FAQ entry about API rate limits"
 python examples/triage_demo.py
-python examples/bench_ann.py     # exact vs. IVF vs. HNSW
+python examples/bench_ann.py         # exact vs. IVF vs. HNSW
+python examples/eval_retrieval.py    # BM25 vs. hashing vs. neural retrieval
 ```
+
+## Retrieval eval
+
+`python examples/eval_retrieval.py` scores retrievers on 40 labelled queries over a 15-document
+help-center corpus ([`examples/data/eval`](examples/data/eval)). Half the queries share keywords with
+their answer; half are paraphrases ("Is the platform down right now?" → the *service status* doc).
+
+| retriever (k=3) | hit@3 | MRR | nDCG@3 | MRR, keyword | MRR, paraphrase |
+|---|---|---|---|---|---|
+| BM25 | 0.70 | 0.65 | 0.67 | 1.00 | 0.31 |
+| hashing embeddings | 0.70 | 0.65 | 0.64 | 1.00 | 0.31 |
+| **all-MiniLM-L6-v2 (dense)** | **0.97** | **0.94** | **0.94** | 1.00 | **0.89** |
+| bge-small-en-v1.5 (dense) | 0.95 | 0.92 | 0.91 | 1.00 | 0.83 |
+| MiniLM + BM25 hybrid (RRF 1:1) | 0.85 | 0.83 | 0.81 | 1.00 | 0.66 |
+| MiniLM + BM25 hybrid (RRF 3:1) | 0.85 | 0.84 | 0.82 | 1.00 | 0.69 |
+
+Every method gets the keyword queries right; the paraphrases separate them. On this corpus
+**dense neural retrieval beats hybrid**: BM25 adds noisy matches for paraphrased queries and
+RRF (k=60) barely rewards rank differences, so documents both lists agree on win even when
+the dense list had the right answer first. The set is small and I wrote it myself, so treat
+the gaps as directional; on corpora full of IDs, error codes and product names, hybrid
+usually earns its place.
 
 ## ANN benchmark
 
