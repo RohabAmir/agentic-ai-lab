@@ -6,7 +6,7 @@ LangChain, LangGraph, LlamaIndex, FAISS and Pinecone do under the hood.
 
 | Module | What's inside | Concepts |
 |---|---|---|
-| [`vectordb`](src/ailab/vectordb) | NumPy vector store + IVF approximate index | cosine/dot/L2, metadata filters, upserts, persistence, k-means, recall vs. scan cost |
+| [`vectordb`](src/ailab/vectordb) | NumPy vector store + IVF and HNSW approximate indexes | cosine/dot/L2, metadata filters, upserts, persistence, k-means, HNSW graphs, recall vs. scan cost |
 | [`rag`](src/ailab/rag) | End-to-end RAG pipeline | recursive chunking with overlap, embeddings, BM25, hybrid search, reciprocal rank fusion, cited & grounded answers |
 | [`orchestration`](src/ailab/orchestration) | A small LangGraph-style state-graph engine | nodes/edges, conditional routing, cycles, checkpoints, retries, human-in-the-loop interrupts, Mermaid export |
 | [`agents`](src/ailab/agents) | Tool-using agent + supervisor/worker multi-agent system | hand-written agent loop, parallel tool calls, tool errors, turn limits, agents-as-tools delegation |
@@ -64,7 +64,24 @@ Run the demos offline, or with Claude by setting `ANTHROPIC_API_KEY`:
 python examples/rag_demo.py "How do I enable SSO?" --offline
 python examples/multi_agent_demo.py "Write a customer FAQ entry about API rate limits"
 python examples/triage_demo.py
+python examples/bench_ann.py     # exact vs. IVF vs. HNSW
 ```
+
+## ANN benchmark
+
+`python examples/bench_ann.py` on 5,000 clustered 64-d vectors, 200 unseen queries, k=10:
+
+| index | build | query | recall@10 | vectors compared |
+|---|---|---|---|---|
+| exact (NumPy brute force) | 0.01 s | 0.65 ms | 1.000 | 100% |
+| IVF, 64 lists, probe 8 | 0.05 s | 0.06 ms | 1.000 | 19.7% |
+| HNSW, M=16, ef=16 | 13.1 s | 0.21 ms | 0.998 | 4.8% |
+| HNSW, M=16, ef=64 | 13.1 s | 0.54 ms | 1.000 | 9.4% |
+
+HNSW at ef=16 compares against under 5% of the corpus and answers about 3x faster than
+brute force, but building the graph in pure Python is roughly 1000x slower than the other
+two. On this small, well-clustered set IVF is fastest. HNSW's advantage grows with corpus
+size, and a compiled implementation removes most of the build cost.
 
 ## Design notes
 

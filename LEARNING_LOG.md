@@ -4,6 +4,29 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-11-26 - HNSW index from scratch
+
+**Built**
+- `HNSWIndex`: random layer assignment (`mL = 1/ln M`), greedy descent through upper
+  layers, beam search with width `ef` on layer 0, and the paper's neighbour-selection
+  heuristic with pruned-connection backfill.
+- `examples/bench_ann.py` to compare exact search, IVF and HNSW.
+
+**Learned**
+- `ef` is the recall/latency dial at query time; `M` and `ef_construction` trade build time
+  and memory for graph quality.
+- Picking the nearest M neighbours is not enough on clustered data; the heuristic keeps
+  links that point in different directions, so search can leave a cluster.
+- Layer 0 needs a higher degree cap (2M) because every node lives there.
+- At 5k vectors, HNSW (ef=16) compared against <5% of vectors and was ~3x faster per query
+  than NumPy brute force, yet IVF was faster still, and the Python graph build took ~13 s.
+  Interpreter overhead dominates the build, which is why real implementations are C++/Rust.
+
+**Next**
+- Deletes (tombstones), persistence, and plugging HNSW into `VectorStore` as an index option.
+
+---
+
 ## 2026-11-26 - Lab set up: vector DB, RAG, orchestration, agents, automation
 
 **Built**
