@@ -4,6 +4,30 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-11-27 - Rerankers
+
+**Built**
+- `CrossEncoderReranker` (ms-marco MiniLM, BGE reranker), `LLMReranker` (one structured-output
+  call that grades every candidate 0-3) and `RerankingRetriever` to put either behind any
+  first-stage retriever. `RAGPipeline` takes an optional reranker.
+- Reranker rows in the eval, with per-query latency.
+
+**Learned**
+- Check first-stage recall at the candidate depth before blaming or crediting the reranker.
+  Dense and hybrid had recall@10 = 1.0, so every miss after reranking was the reranker's.
+- The cross-encoder lifted hybrid from 0.83 to 0.88 MRR but pulled dense down from 0.94 to
+  0.88. The ms-marco models were trained on web search questions and stumble on short,
+  indirect paraphrases in a help-centre corpus.
+- A bigger reranker is not automatically better: bge-reranker-base was ~6x slower than the
+  MiniLM cross-encoder and scored the same.
+- A reranker cannot fix recall: BM25 + reranker stayed at 0.70 because BM25 never retrieved
+  the answer for 30% of queries.
+
+**Next**
+- Run the Claude reranker on the eval; try blending first-stage and reranker scores.
+
+---
+
 ## 2026-11-26 - Neural embeddings and a retrieval eval
 
 **Built**

@@ -10,6 +10,7 @@ from ailab.llm import LLM
 
 from .chunking import Chunk, chunk_text
 from .embeddings import Embedder, HashingEmbedder
+from .rerank import Reranker
 from .retriever import HybridRetriever
 
 SYSTEM_PROMPT = """You answer questions using only the numbered sources provided.
@@ -37,9 +38,14 @@ class RAGPipeline:
         chunk_size: int = 800,
         overlap: int = 100,
         top_k: int = 4,
+        reranker: Reranker | None = None,
+        rerank_candidates: int = 20,
+        retrieval_mode: str = "hybrid",
     ):
         self.llm = llm
-        self.retriever = HybridRetriever(embedder or HashingEmbedder())
+        self.retriever = HybridRetriever(embedder or HashingEmbedder(), mode=retrieval_mode)
+        self.reranker = reranker
+        self.rerank_candidates = rerank_candidates
         self.chunk_size = chunk_size
         self.overlap = overlap
         self.top_k = top_k
@@ -64,7 +70,11 @@ class RAGPipeline:
         )
 
     def query(self, question: str, where=None) -> Answer:
-        chunks = self.retriever.retrieve(question, k=self.top_k, where=where)
+        if self.reranker:
+            candidates = self.retriever.retrieve(question, k=self.rerank_candidates, where=where)
+            chunks = self.reranker.rerank(question, candidates, self.top_k)
+        else:
+            chunks = self.retriever.retrieve(question, k=self.top_k, where=where)
         if not chunks:
             return Answer("I don't know - nothing relevant is indexed.", [])
         prompt = f"Sources:\n{self.build_context(chunks)}\n\nQuestion: {question}"

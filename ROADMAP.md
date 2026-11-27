@@ -6,6 +6,7 @@
 - [x] HNSW index with the neighbour-selection heuristic, plus an exact/IVF/HNSW benchmark
 - [x] RAG pipeline: chunking, hashing embeddings, BM25, hybrid retrieval with RRF, cited answers
 - [x] Neural embeddings (sentence-transformers) and a retrieval eval (hit@k, recall@k, MRR, nDCG)
+- [x] Cross-encoder and LLM rerankers, measured with the eval
 - [x] State-graph orchestration engine with routing, retries, interrupts/resume
 - [x] Tool-using agent and a supervisor/worker multi-agent system
 - [x] Ticket-triage automation with structured outputs and human review
@@ -13,7 +14,8 @@
 ## Next
 ### RAG
 - [ ] Voyage AI embeddings behind the same `Embedder` protocol
-- [ ] Reranking step (cross-encoder or LLM-as-reranker) after retrieval, measured with the eval
+- [ ] Run the Claude reranker through the eval and compare cost/latency with cross-encoders
+- [ ] Score fusion: blend first-stage and reranker scores instead of replacing the ranking
 - [ ] Fusion experiments: RRF k, score-based (convex) fusion, query-dependent weighting
 - [ ] Query rewriting / HyDE, and contextual chunk headers
 - [ ] Grow the eval set (more docs, multi-doc answers, hard negatives) and add answer faithfulness scoring

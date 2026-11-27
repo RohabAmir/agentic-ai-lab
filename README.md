@@ -7,7 +7,7 @@ LangChain, LangGraph, LlamaIndex, FAISS and Pinecone do under the hood.
 | Module | What's inside | Concepts |
 |---|---|---|
 | [`vectordb`](src/ailab/vectordb) | NumPy vector store + IVF and HNSW approximate indexes | cosine/dot/L2, metadata filters, upserts, persistence, k-means, HNSW graphs, recall vs. scan cost |
-| [`rag`](src/ailab/rag) | End-to-end RAG pipeline + retrieval eval | recursive chunking with overlap, hashing and neural embeddings (sentence-transformers), BM25, hybrid search, weighted RRF, cited & grounded answers, recall@k / MRR / nDCG |
+| [`rag`](src/ailab/rag) | End-to-end RAG pipeline + retrieval eval | recursive chunking with overlap, hashing and neural embeddings (sentence-transformers), BM25, hybrid search, weighted RRF, cross-encoder and LLM reranking, cited & grounded answers, recall@k / MRR / nDCG |
 | [`orchestration`](src/ailab/orchestration) | A small LangGraph-style state-graph engine | nodes/edges, conditional routing, cycles, checkpoints, retries, human-in-the-loop interrupts, Mermaid export |
 | [`agents`](src/ailab/agents) | Tool-using agent + supervisor/worker multi-agent system | hand-written agent loop, parallel tool calls, tool errors, turn limits, agents-as-tools delegation |
 | [`automations`](src/ailab/automations) | Support-ticket triage workflow | structured outputs (Pydantic), RAG-drafted replies, escalation, human review |
@@ -90,6 +90,29 @@ RRF (k=60) barely rewards rank differences, so documents both lists agree on win
 the dense list had the right answer first. The set is small and I wrote it myself, so treat
 the gaps as directional; on corpora full of IDs, error codes and product names, hybrid
 usually earns its place.
+
+### Reranking
+
+Second stage: take the top 10 candidates and rescore each (query, passage) pair with a
+cross-encoder. Same eval, k=3:
+
+| pipeline | MRR | MRR, paraphrase | ms/query (CPU) |
+|---|---|---|---|
+| MiniLM dense (no reranker) | **0.94** | **0.89** | 8 |
+| MiniLM hybrid (no reranker) | 0.83 | 0.66 | 5 |
+| MiniLM hybrid → ms-marco-MiniLM-L6 cross-encoder | 0.88 | 0.75 | 59 |
+| MiniLM dense → ms-marco-MiniLM-L6 cross-encoder | 0.88 | 0.75 | 57 |
+| MiniLM dense → bge-reranker-base | 0.87 | 0.75 | 329 |
+| BM25 → ms-marco-MiniLM-L6 cross-encoder | 0.70 | 0.40 | 18 |
+
+The dense and hybrid first stages already had the right document in their top 10 for every
+query (recall@10 = 1.0), so every remaining miss is the reranker's own error. The rerankers
+recovered most of what hybrid fusion lost, but on this corpus they were *worse* than plain
+dense retrieval: they miss short, indirect paraphrases ("Is the platform down right now?" →
+the incidents page). BM25 → reranker can't pass 0.70 because BM25 only retrieves the answer
+for 70% of queries: a reranker can only reorder what the first stage found.
+`LLMReranker` (Claude grading each passage 0-3 with structured output) is wired in and
+tested, and appears in the table when `ANTHROPIC_API_KEY` is set.
 
 ## ANN benchmark
 
