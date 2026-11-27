@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from ailab.llm import ScriptedLLM
 from ailab.rag import (
@@ -9,6 +10,7 @@ from ailab.rag import (
     LLMReranker,
     RAGPipeline,
     RerankingRetriever,
+    blend_scores,
 )
 from ailab.rag.rerank import Grades, PassageGrade
 
@@ -77,3 +79,78 @@ def test_pipeline_uses_reranker_when_given():
     rag.ingest_text("SSO is configured in security settings.", doc_id="sso")
     answer = rag.query("refunds")  # lexically closer to "refunds", but the reranker prefers sso
     assert answer.sources[0].metadata["doc_id"] == "sso"
+
+
+# --- score blending ---------------------------------------------------------------
+
+
+def test_blend_scores_minmax_and_rank():
+    first, second = [10.0, 5.0, 0.0], [0.0, 1.0, 4.0]
+    assert blend_scores(first, second, 0.0) == [1.0, 0.5, 0.0]
+    assert blend_scores(first, second, 1.0) == [0.0, 0.25, 1.0]
+    assert blend_scores(first, second, 0.5) == pytest.approx([0.5, 0.375, 0.5])
+    ranked = blend_scores(first, second, 0.5, method="rank")
+    assert ranked[1] > 0 and ranked[0] == pytest.approx(ranked[2])  # mirror-image ranks tie
+    assert blend_scores([1.0, 1.0], [2.0, 2.0], 0.5) == [1.0, 1.0]  # constant lists don't divide by zero
+    assert blend_scores([], [], 0.5) == []
+
+
+@pytest.mark.parametrize(
+    "args", [([1.0], [1.0, 2.0], 0.5, "minmax"), ([1.0], [1.0], 1.5, "minmax"), ([1.0], [1.0], 0.5, "zscore")]
+)
+def test_blend_scores_rejects_bad_arguments(args):
+    with pytest.raises(ValueError):
+        blend_scores(*args)
+
+
+def _scored_base():
+    base = HybridRetriever(HashingEmbedder(128), mode="dense")
+    base.add(
+        [
+            Chunk(f"c{i}", text, {"doc_id": f"c{i}"})
+            for i, text in enumerate(["refund policy", "refund", "sso"])
+        ]
+    )
+    return base
+
+
+def test_retrieve_scored_matches_retrieve_and_is_sorted():
+    base = _scored_base()
+    scored = base.retrieve_scored("refund policy", k=3)
+    assert [c.id for c, _ in scored] == [c.id for c in base.retrieve("refund policy", k=3)]
+    assert [s for _, s in scored] == sorted((s for _, s in scored), reverse=True)
+
+
+def test_alpha_moves_between_first_stage_and_reranker():
+    base = _scored_base()
+    first_order = [c.id for c in base.retrieve("refund policy", k=3)]
+    model = FakeCrossEncoder({"sso": 10.0, "refund": 0.0, "refund policy": 0.0})
+    pick = lambda alpha: [  # noqa: E731
+        c.id
+        for c in RerankingRetriever(base, CrossEncoderReranker(model=model), 3, alpha=alpha).retrieve(
+            "refund policy", k=3
+        )
+    ]
+    assert pick(0.0) == first_order  # first stage only; reranker not even called
+    assert model.pairs == []
+    assert pick(1.0)[0] == "c2"  # reranker only
+    assert pick(0.2)[0] == first_order[0]  # mostly first stage
+
+
+def test_blending_falls_back_to_rank_order_without_scores():
+    class PlainRetriever:
+        def retrieve(self, query, k=4, candidates=20, where=None):
+            return CHUNKS[:k]
+
+    model = FakeCrossEncoder({"gamma": 1.0})
+    top = RerankingRetriever(PlainRetriever(), CrossEncoderReranker(model=model), 3, alpha=0.5).retrieve(
+        "q", k=3
+    )
+    assert top[0].id == "d0#0"  # first by rank (1.0 + 0) beats gamma (0 + 1.0) on the tie-break
+    with pytest.raises(ValueError):
+        RerankingRetriever(PlainRetriever(), CrossEncoderReranker(model=model), alpha=2)
+
+
+def test_llm_reranker_scores_give_ungraded_passages_minus_one():
+    llm = ScriptedLLM(parsed=[Grades(grades=[PassageGrade(index=1, score=2)])])
+    assert LLMReranker(llm).scores("q", CHUNKS) == [-1.0, 2.0, -1.0]

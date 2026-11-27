@@ -114,6 +114,26 @@ for 70% of queries: a reranker can only reorder what the first stage found.
 `LLMReranker` (Claude grading each passage 0-3 with structured output) is wired in and
 tested, and appears in the table when `ANTHROPIC_API_KEY` is set.
 
+### Blending first-stage and reranker scores
+
+`RerankingRetriever(..., alpha=0.7, method="minmax")` ranks by
+`alpha * reranker + (1 - alpha) * first stage`, with both normalised per query (`minmax`
+keeps score gaps; `rank` uses only the orderings). `python examples/eval_blending.py` sweeps
+alpha from 0 (first stage only) to 1 (reranker only):
+
+| first stage → ms-marco cross-encoder | α=0 | 0.3 | 0.5 | 0.7 | 0.9 | α=1 |
+|---|---|---|---|---|---|---|
+| MiniLM dense (minmax) | **0.94** | 0.90 | 0.88 | 0.89 | 0.88 | 0.88 |
+| MiniLM hybrid (minmax) | 0.83 | 0.82 | 0.81 | 0.84 | 0.86 | **0.88** |
+| MiniLM hybrid (rank) | 0.83 | 0.82 | 0.83 | 0.85 | **0.88** | **0.88** |
+
+Here blending never beats the better of its two inputs: for dense, any reranker weight hurts;
+for hybrid, MRR rises almost steadily towards the reranker alone. With 2-fold cross-validation
+(pick alpha on 20 queries, score the other 20) the chosen alpha transferred for dense but not
+for hybrid, where one fold picked α=0 and scored 0.75 held-out against 0.85 for the reranker
+alone. Twenty queries are too few to tune a weight. Blending stays useful when neither stage
+clearly dominates; the code and the sweep make that easy to check on a new corpus.
+
 ## ANN benchmark
 
 `python examples/bench_ann.py` on 5,000 clustered 64-d vectors, 200 unseen queries, k=10:

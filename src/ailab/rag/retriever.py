@@ -111,14 +111,27 @@ class HybridRetriever:
         self.chunks.update({c.id: c for c in chunks})
 
     def retrieve(self, query: str, k: int = 4, candidates: int = 20, where=None) -> list[Chunk]:
+        return [c for c, _ in self.retrieve_scored(query, k, candidates, where)]
+
+    def retrieve_scored(
+        self, query: str, k: int = 4, candidates: int = 20, where=None
+    ) -> list[tuple[Chunk, float]]:
+        """Like ``retrieve`` but also returns each chunk's first-stage score
+        (BM25 score, cosine similarity or fused RRF score, depending on the mode).
+        Scores are only comparable within one query and one mode."""
+        candidates = max(candidates, k)
         if self.mode == "sparse" and not where:
-            return [self.chunks[i] for i, _ in self.bm25.search(query, k)]
-        dense = [r.id for r in self.store.search(embed_query(self.embedder, query), candidates, where)]
+            return [(self.chunks[i], s) for i, s in self.bm25.search(query, k)]
+        dense = [
+            (r.id, r.score) for r in self.store.search(embed_query(self.embedder, query), candidates, where)
+        ]
         if self.mode == "dense":
-            return [self.chunks[i] for i in dense[:k]]
-        allowed = set(dense) if where else None
-        sparse = [i for i, _ in self.bm25.search(query, candidates) if allowed is None or i in allowed]
+            return [(self.chunks[i], s) for i, s in dense[:k]]
+        allowed = {i for i, _ in dense} if where else None
+        sparse = [(i, s) for i, s in self.bm25.search(query, candidates) if allowed is None or i in allowed]
         if self.mode == "sparse":
-            return [self.chunks[i] for i in sparse[:k]]
-        fused = reciprocal_rank_fusion([dense, sparse], weights=[self.dense_weight, 1.0])
-        return [self.chunks[i] for i, _ in fused[:k]]
+            return [(self.chunks[i], s) for i, s in sparse[:k]]
+        fused = reciprocal_rank_fusion(
+            [[i for i, _ in dense], [i for i, _ in sparse]], weights=[self.dense_weight, 1.0]
+        )
+        return [(self.chunks[i], s) for i, s in fused[:k]]

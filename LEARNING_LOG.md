@@ -4,6 +4,27 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-11-27 - Blending first-stage and reranker scores
+
+**Built**
+- `retrieve_scored` on the retriever, `blend_scores` (min-max or rank normalisation) and an
+  `alpha` on `RerankingRetriever`; `examples/eval_blending.py` sweeps alpha with 2-fold CV.
+
+**Learned**
+- Blending is an interpolation, not magic: here MRR moved almost monotonically between the
+  two endpoints, so the best alpha was 0 (dense) or 1 (hybrid). It only pays off when each
+  stage is right on different queries.
+- Normalisation matters: min-max keeps how confident each stage is, rank-based throws that
+  away. Rank blending was smoother on hybrid (0.88 at alpha 0.9) but not better overall.
+- Cross-validation caught overfitting I would have missed: one fold picked alpha=0 for
+  hybrid and scored 0.75 on the other fold, against 0.85 for the plain reranker. A
+  40-query eval is enough to compare methods, not to tune weights.
+
+**Next**
+- Grow the eval set before tuning anything else.
+
+---
+
 ## 2026-11-27 - Rerankers
 
 **Built**

@@ -7,6 +7,10 @@ expensive, so it is only run on the top ``candidates`` from the first stage.
 
 * ``CrossEncoderReranker`` - a local cross-encoder model (ms-marco MiniLM, BGE reranker)
 * ``LLMReranker`` - asks an LLM to grade each passage 0-3, using structured output
+
+``RerankingRetriever`` can also *blend* the first-stage and reranker scores instead
+of letting the reranker replace the ranking outright (``alpha`` < 1). That keeps the
+first stage's opinion when the reranker is unsure or out of its domain.
 """
 
 from __future__ import annotations
@@ -22,11 +26,59 @@ from .chunking import Chunk
 
 
 class Reranker(Protocol):
+    def scores(self, query: str, chunks: Sequence[Chunk]) -> list[float]: ...
+
     def rerank(self, query: str, chunks: Sequence[Chunk], top_k: int) -> list[Chunk]: ...
 
 
 class Retriever(Protocol):
     def retrieve(self, query: str, k: int = 4, candidates: int = 20, where=None) -> list[Chunk]: ...
+
+
+def _order(chunks: Sequence[Chunk], scores: Sequence[float]) -> list[Chunk]:
+    """Sort by score, breaking ties by the first-stage order (stable and deterministic)."""
+    order = sorted(range(len(chunks)), key=lambda i: (-scores[i], i))
+    return [chunks[i] for i in order]
+
+
+def _minmax(values: Sequence[float]) -> list[float]:
+    lo, hi = min(values), max(values)
+    return [1.0 if hi == lo else (v - lo) / (hi - lo) for v in values]
+
+
+def _rank_scores(values: Sequence[float], k: int = 60) -> list[float]:
+    """Replace each score by 1 / (k + rank), the reciprocal-rank-fusion term."""
+    order = sorted(range(len(values)), key=lambda i: (-values[i], i))
+    out = [0.0] * len(values)
+    for rank, i in enumerate(order):
+        out[i] = 1.0 / (k + rank + 1)
+    return out
+
+
+BLEND_METHODS = ("minmax", "rank")
+
+
+def blend_scores(
+    first: Sequence[float], rerank: Sequence[float], alpha: float, method: str = "minmax"
+) -> list[float]:
+    """``alpha * reranker + (1 - alpha) * first stage``, after putting both on one scale.
+
+    * ``minmax`` rescales each list to [0, 1] within the query, keeping score gaps:
+      a reranker that is very sure about one passage can still override the first stage.
+    * ``rank`` uses only the orderings (weighted reciprocal rank fusion), which is robust
+      to badly calibrated scores but ignores how large the gaps are.
+    """
+    if len(first) != len(rerank):
+        raise ValueError("score lists must have the same length")
+    if not 0.0 <= alpha <= 1.0:
+        raise ValueError("alpha must be in [0, 1]")
+    if method not in BLEND_METHODS:
+        raise ValueError(f"method must be one of {BLEND_METHODS}")
+    if not first:
+        return []
+    norm = _minmax if method == "minmax" else _rank_scores
+    a, b = norm(first), norm(rerank)
+    return [alpha * r + (1 - alpha) * f for f, r in zip(a, b, strict=True)]
 
 
 class CrossEncoderReranker:
@@ -48,9 +100,7 @@ class CrossEncoderReranker:
         return [float(s) for s in self.model.predict(pairs, batch_size=self.batch_size)]
 
     def rerank(self, query: str, chunks: Sequence[Chunk], top_k: int) -> list[Chunk]:
-        scored = zip(self.scores(query, chunks), range(len(chunks)), chunks, strict=True)
-        # Sort by score, breaking ties by the first-stage order (stable and deterministic).
-        return [c for _, _, c in sorted(scored, key=lambda x: (-x[0], x[1]))][:top_k]
+        return _order(chunks, self.scores(query, chunks))[:top_k]
 
 
 class PassageGrade(BaseModel):
@@ -77,7 +127,7 @@ class LLMReranker:
         self.llm = llm
         self.max_chars = max_chars
 
-    def rerank(self, query: str, chunks: Sequence[Chunk], top_k: int) -> list[Chunk]:
+    def scores(self, query: str, chunks: Sequence[Chunk]) -> list[float]:
         if not chunks:
             return []
         passages = "\n\n".join(f"[{i}] {c.text[: self.max_chars]}" for i, c in enumerate(chunks))
@@ -87,19 +137,47 @@ class LLMReranker:
             system=LLM_RERANK_PROMPT,
         )
         score = {g.index: g.score for g in grades.grades if 0 <= g.index < len(chunks)}
-        order = sorted(range(len(chunks)), key=lambda i: (-score.get(i, -1), i))
-        return [chunks[i] for i in order[:top_k]]
+        return [float(score.get(i, -1)) for i in range(len(chunks))]
+
+    def rerank(self, query: str, chunks: Sequence[Chunk], top_k: int) -> list[Chunk]:
+        return _order(chunks, self.scores(query, chunks))[:top_k]
 
 
 class RerankingRetriever:
-    """Wraps any retriever: fetch ``candidates`` chunks, rerank, return the top ``k``."""
+    """Wraps any retriever: fetch ``candidates`` chunks, rerank, return the top ``k``.
 
-    def __init__(self, retriever: Retriever, reranker: Reranker, candidates: int = 20):
+    ``alpha`` = 1 lets the reranker decide alone; ``alpha`` = 0 keeps the first-stage
+    order; values in between blend the two with ``blend_scores``. When the first stage
+    has no ``retrieve_scored``, its rank order stands in for its scores.
+    """
+
+    def __init__(
+        self,
+        retriever: Retriever,
+        reranker: Reranker,
+        candidates: int = 20,
+        alpha: float = 1.0,
+        method: str = "minmax",
+    ):
+        blend_scores([0.0], [0.0], alpha, method)  # validate arguments early
         self.retriever = retriever
         self.reranker = reranker
         self.candidates = candidates
+        self.alpha = alpha
+        self.method = method
+
+    def _first_stage(self, query: str, n: int, where) -> tuple[list[Chunk], list[float]]:
+        scored = getattr(self.retriever, "retrieve_scored", None)
+        if scored:
+            pairs = scored(query, k=n, candidates=max(n, 20), where=where)
+            return [c for c, _ in pairs], [s for _, s in pairs]
+        chunks = self.retriever.retrieve(query, k=n, candidates=max(n, 20), where=where)
+        return chunks, [-float(rank) for rank in range(len(chunks))]
 
     def retrieve(self, query: str, k: int = 4, candidates: int | None = None, where=None) -> list[Chunk]:
-        n = candidates or self.candidates
-        first_stage = self.retriever.retrieve(query, k=n, candidates=max(n, 20), where=where)
-        return self.reranker.rerank(query, first_stage, k)
+        chunks, first = self._first_stage(query, candidates or self.candidates, where)
+        if not chunks or self.alpha == 0:
+            return chunks[:k]
+        second = self.reranker.scores(query, chunks)
+        final = second if self.alpha == 1 else blend_scores(first, second, self.alpha, self.method)
+        return _order(chunks, final)[:k]
