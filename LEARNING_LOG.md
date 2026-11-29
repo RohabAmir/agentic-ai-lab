@@ -4,6 +4,32 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-11-29 - Growing the eval set (v2)
+
+**Built**
+- Eval set v2: 26 more documents (41 total) and 120 queries tagged keyword, paraphrase,
+  multi-doc and hard-negative. Hard negatives come with decoy documents that share the
+  vocabulary but answer something else (SLA credits vs. refunds, SCIM vs. SSO).
+- `decoy@1`, bootstrap confidence intervals, a paired bootstrap test, and a test that
+  checks the labels themselves. v1 is kept unchanged behind `--dataset v1`.
+
+**Learned**
+- Two v1 conclusions did not survive. "The reranker hurts dense retrieval" (0.94 -> 0.88)
+  shrank to a tie (P = 0.66), and blending went from useless to a small held-out gain
+  (+0.017, P = 0.93). Forty queries were too few; I should have had error bars from day one.
+- Per-tag results explain the aggregate: the cross-encoder fixes hard negatives
+  (0.87 -> 1.00) but loses paraphrases (0.83 -> 0.69), so the overall MRR barely moves.
+  That trade-off is also why blending helps.
+- Paired tests beat comparing confidence intervals: the intervals for dense and hybrid
+  overlap, yet dense wins on the same queries in every resample.
+- Adding documents means re-checking old labels: the new SLA-credits page became a second
+  correct answer for an old query.
+
+**Next**
+- Answer faithfulness scoring, and routing queries to a reranker only when it helps.
+
+---
+
 ## 2026-11-27 - Blending first-stage and reranker scores
 
 **Built**

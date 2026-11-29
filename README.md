@@ -71,68 +71,84 @@ python examples/eval_retrieval.py    # BM25 vs. hashing vs. neural retrieval
 
 ## Retrieval eval
 
-`python examples/eval_retrieval.py` scores retrievers on 40 labelled queries over a 15-document
-help-center corpus ([`examples/data/eval`](examples/data/eval)). Half the queries share keywords with
-their answer; half are paraphrases ("Is the platform down right now?" → the *service status* doc).
+`python examples/eval_retrieval.py` scores retrievers on a labelled help-center eval set
+([`examples/data/eval_v2`](examples/data/eval_v2)): **120 queries over 41 documents**, in four groups:
 
-| retriever (k=3) | hit@3 | MRR | nDCG@3 | MRR, keyword | MRR, paraphrase |
-|---|---|---|---|---|---|
-| BM25 | 0.70 | 0.65 | 0.67 | 1.00 | 0.31 |
-| hashing embeddings | 0.70 | 0.65 | 0.64 | 1.00 | 0.31 |
-| **all-MiniLM-L6-v2 (dense)** | **0.97** | **0.94** | **0.94** | 1.00 | **0.89** |
-| bge-small-en-v1.5 (dense) | 0.95 | 0.92 | 0.91 | 1.00 | 0.83 |
-| MiniLM + BM25 hybrid (RRF 1:1) | 0.85 | 0.83 | 0.81 | 1.00 | 0.66 |
-| MiniLM + BM25 hybrid (RRF 3:1) | 0.85 | 0.84 | 0.82 | 1.00 | 0.69 |
+| tag | queries | what it tests |
+|---|---|---|
+| keyword | 40 | the query shares words with its answer |
+| paraphrase | 40 | same meaning, different words ("Is the platform down right now?" → the incidents page) |
+| multi-doc | 15 | the full answer spans 2-6 documents |
+| hard-negative | 25 | a *decoy* document shares the vocabulary but answers a different question (SLA credits vs. refunds, SCIM vs. SSO, desktop vs. mobile offline) |
 
-Every method gets the keyword queries right; the paraphrases separate them. On this corpus
-**dense neural retrieval beats hybrid**: BM25 adds noisy matches for paraphrased queries and
-RRF (k=60) barely rewards rank differences, so documents both lists agree on win even when
-the dense list had the right answer first. The set is small and I wrote it myself, so treat
-the gaps as directional; on corpora full of IDs, error codes and product names, hybrid
-usually earns its place.
+Every query lists its relevant documents and, where one exists, its decoys. A test checks the
+labels (no unknown or duplicate ids, decoys never also relevant, every document used). MRR comes
+with a 95% bootstrap confidence interval; `decoy@1` is how often a decoy ranked first.
+The first 40-query set ([`examples/data/eval`](examples/data/eval)) is kept unchanged: `--dataset v1`.
 
-### Reranking
+| retriever (k=3) | MRR [95% CI] | keyword | paraphrase | multi-doc | hard-neg | decoy@1 ↓ | ms/query |
+|---|---|---|---|---|---|---|---|
+| BM25 | 0.75 [0.68-0.82] | 0.97 | 0.34 | 0.93 | 0.94 | 0.11 | 0.0 |
+| hashing embeddings | 0.72 [0.65-0.79] | 0.99 | 0.30 | 0.90 | 0.86 | 0.09 | 0.1 |
+| **all-MiniLM-L6-v2 (dense)** | **0.91 [0.87-0.95]** | 0.97 | **0.83** | 1.00 | 0.87 | 0.16 | 5 |
+| bge-small-en-v1.5 (dense) | 0.89 [0.85-0.94] | 1.00 | 0.74 | 0.97 | 0.93 | 0.09 | 12 |
+| MiniLM + BM25 hybrid (RRF 1:1) | 0.84 [0.79-0.89] | 0.97 | 0.63 | 1.00 | 0.89 | 0.23 | 5 |
+| BM25 → ms-marco cross-encoder | 0.82 [0.75-0.88] | 1.00 | 0.48 | 1.00 | 0.96 | 0.07 | 58 |
+| MiniLM dense → ms-marco cross-encoder | 0.90 [0.85-0.94] | 1.00 | 0.69 | 1.00 | **1.00** | 0.07 | 52 |
+| MiniLM hybrid → ms-marco cross-encoder | 0.89 [0.85-0.94] | 1.00 | 0.68 | 1.00 | **1.00** | 0.07 | 51 |
+| MiniLM dense → bge-reranker-base | 0.90 [0.85-0.94] | 1.00 | 0.73 | 0.96 | 0.95 | **0.05** | 322 |
 
-Second stage: take the top 10 candidates and rescore each (query, passage) pair with a
-cross-encoder. Same eval, k=3:
+Paired bootstrap on MRR (same 120 queries, 2,000 resamples):
 
-| pipeline | MRR | MRR, paraphrase | ms/query (CPU) |
-|---|---|---|---|
-| MiniLM dense (no reranker) | **0.94** | **0.89** | 8 |
-| MiniLM hybrid (no reranker) | 0.83 | 0.66 | 5 |
-| MiniLM hybrid → ms-marco-MiniLM-L6 cross-encoder | 0.88 | 0.75 | 59 |
-| MiniLM dense → ms-marco-MiniLM-L6 cross-encoder | 0.88 | 0.75 | 57 |
-| MiniLM dense → bge-reranker-base | 0.87 | 0.75 | 329 |
-| BM25 → ms-marco-MiniLM-L6 cross-encoder | 0.70 | 0.40 | 18 |
+| comparison | Δ MRR | P(first is better) |
+|---|---|---|
+| MiniLM dense vs. BM25 | +0.156 | 1.00 |
+| MiniLM dense vs. MiniLM hybrid | +0.064 | 1.00 |
+| MiniLM hybrid → cross-encoder vs. MiniLM hybrid | +0.050 | 1.00 |
+| MiniLM dense vs. bge-small dense | +0.014 | 0.74 |
+| MiniLM dense vs. MiniLM dense → cross-encoder | +0.010 | 0.66 |
 
-The dense and hybrid first stages already had the right document in their top 10 for every
-query (recall@10 = 1.0), so every remaining miss is the reranker's own error. The rerankers
-recovered most of what hybrid fusion lost, but on this corpus they were *worse* than plain
-dense retrieval: they miss short, indirect paraphrases ("Is the platform down right now?" →
-the incidents page). BM25 → reranker can't pass 0.70 because BM25 only retrieves the answer
-for 70% of queries: a reranker can only reorder what the first stage found.
-`LLMReranker` (Claude grading each passage 0-3 with structured output) is wired in and
-tested, and appears in the table when `ANTHROPIC_API_KEY` is set.
+What the bigger set shows:
+
+- **Paraphrases are where retrievers differ.** Every method handles keyword queries; on
+  paraphrases neural dense retrieval (0.83) is far ahead of BM25 (0.34).
+- **Dense beating hybrid is real** (P = 1.00): BM25 adds noisy matches on paraphrases, and
+  RRF (k=60) rewards agreement between the two lists more than rank.
+- **The reranker is a trade-off, not a win or a loss.** It makes hard negatives perfect
+  (0.87 → 1.00) and halves decoy-first errors (0.16 → 0.07), but loses on paraphrases
+  (0.83 → 0.69). Overall the two are a statistical tie.
+- **MiniLM vs. bge-small is a coin flip** (P = 0.74), despite looking different in a table.
+
+`LLMReranker` (Claude grading each passage 0-3 with structured output) is wired in and tested,
+and appears in the table when `ANTHROPIC_API_KEY` is set.
 
 ### Blending first-stage and reranker scores
 
-`RerankingRetriever(..., alpha=0.7, method="minmax")` ranks by
-`alpha * reranker + (1 - alpha) * first stage`, with both normalised per query (`minmax`
-keeps score gaps; `rank` uses only the orderings). `python examples/eval_blending.py` sweeps
-alpha from 0 (first stage only) to 1 (reranker only):
+`RerankingRetriever(..., alpha=0.3, method="minmax")` ranks by
+`alpha * reranker + (1 - alpha) * first stage`, with both normalised per query (`minmax` keeps
+score gaps; `rank` uses only the orderings). `python examples/eval_blending.py` sweeps alpha
+from 0 (first stage only) to 1 (reranker only), then checks the choice with 2-fold
+cross-validation (tune on 60 queries, score the other 60):
 
 | first stage → ms-marco cross-encoder | α=0 | 0.3 | 0.5 | 0.7 | 0.9 | α=1 |
 |---|---|---|---|---|---|---|
-| MiniLM dense (minmax) | **0.94** | 0.90 | 0.88 | 0.89 | 0.88 | 0.88 |
-| MiniLM hybrid (minmax) | 0.83 | 0.82 | 0.81 | 0.84 | 0.86 | **0.88** |
-| MiniLM hybrid (rank) | 0.83 | 0.82 | 0.83 | 0.85 | **0.88** | **0.88** |
+| MiniLM dense (minmax) | 0.91 | **0.93** | 0.91 | 0.91 | 0.90 | 0.90 |
+| MiniLM hybrid (minmax) | 0.84 | 0.87 | 0.87 | 0.88 | 0.89 | **0.90** |
+| MiniLM hybrid (rank) | 0.84 | 0.85 | 0.86 | **0.90** | **0.90** | **0.90** |
 
-Here blending never beats the better of its two inputs: for dense, any reranker weight hurts;
-for hybrid, MRR rises almost steadily towards the reranker alone. With 2-fold cross-validation
-(pick alpha on 20 queries, score the other 20) the chosen alpha transferred for dense but not
-for hybrid, where one fold picked α=0 and scored 0.75 held-out against 0.85 for the reranker
-alone. Twenty queries are too few to tune a weight. Blending stays useful when neither stage
-clearly dominates; the code and the sweep make that easy to check on a new corpus.
+For dense retrieval, both folds independently picked α = 0.3, and on held-out queries the blend
+beat both endpoints: +0.017 MRR over dense alone and +0.027 over the reranker alone
+(P = 0.93 for each). That is promising but not yet conclusive. For hybrid, the blend only
+matched the reranker alone. The blend works here because the two stages fail on *different*
+queries (dense on hard negatives, the reranker on paraphrases).
+
+### How the conclusions changed from 40 to 120 queries
+
+On v1 the cross-encoder looked clearly harmful for dense retrieval (MRR 0.94 → 0.88), and
+blending looked useless; one cross-validation fold picked a weight that scored 0.75 held-out.
+With 120 queries the reranker is a tie overall and blending helps a little. The v1 gap was
+mostly noise from 40 queries, which the confidence intervals now make visible. I still wrote
+every query myself, so the numbers describe this corpus, not retrieval in general.
 
 ## ANN benchmark
 

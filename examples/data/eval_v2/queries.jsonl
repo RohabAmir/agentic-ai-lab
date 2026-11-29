@@ -1,0 +1,120 @@
+{"query": "How long do I have to request a refund?", "relevant": ["refunds"], "tag": "keyword", "decoys": ["downtime-credits"]}
+{"query": "Which payment methods do you accept?", "relevant": ["payment-methods"], "tag": "keyword"}
+{"query": "How do I enable SAML single sign-on?", "relevant": ["sso"], "tag": "keyword", "decoys": ["scim-provisioning"]}
+{"query": "What is the API rate limit on the Pro plan?", "relevant": ["api-rate-limits"], "tag": "keyword", "decoys": ["storage-limits"]}
+{"query": "How do I verify the webhook signature?", "relevant": ["webhooks"], "tag": "keyword"}
+{"query": "Export projects as CSV or JSON", "relevant": ["data-export"], "tag": "keyword", "decoys": ["data-import"]}
+{"query": "How long do deleted projects stay in the trash?", "relevant": ["data-retention"], "tag": "keyword"}
+{"query": "Is there a Slack integration?", "relevant": ["integrations"], "tag": "keyword"}
+{"query": "Does the mobile app support offline mode?", "relevant": ["mobile-app"], "tag": "keyword", "decoys": ["desktop-app"]}
+{"query": "Where can I see the service status page?", "relevant": ["status-incidents"], "tag": "keyword", "decoys": ["maintenance-windows"]}
+{"query": "How do I rotate an API token?", "relevant": ["api-tokens"], "tag": "keyword", "decoys": ["oauth-apps"]}
+{"query": "Require two-factor authentication for all members", "relevant": ["two-factor"], "tag": "keyword"}
+{"query": "Forgot password reset link expired", "relevant": ["password-reset"], "tag": "keyword"}
+{"query": "Annual subscription discount", "relevant": ["billing-cycles"], "tag": "keyword", "decoys": ["education-discount"]}
+{"query": "What does the Enterprise plan include?", "relevant": ["plans"], "tag": "keyword"}
+{"query": "Add a VAT number to my invoices", "relevant": ["billing-cycles"], "tag": "keyword", "decoys": ["taxes"]}
+{"query": "HTTP 429 Too Many Requests", "relevant": ["api-rate-limits"], "tag": "keyword"}
+{"query": "SEPA direct debit", "relevant": ["payment-methods"], "tag": "keyword"}
+{"query": "WebAuthn hardware security key", "relevant": ["two-factor"], "tag": "keyword"}
+{"query": "Audit logs retention period", "relevant": ["audit-logs", "data-retention"], "tag": "keyword"}
+{"query": "Can I get my money back if I change my mind?", "relevant": ["refunds"], "tag": "paraphrase", "decoys": ["downtime-credits"]}
+{"query": "My card was declined, what happens to my account?", "relevant": ["payment-methods"], "tag": "paraphrase"}
+{"query": "Let employees log in with our company Okta accounts", "relevant": ["sso"], "tag": "paraphrase", "decoys": ["scim-provisioning"]}
+{"query": "I'm being throttled when calling your endpoints too fast", "relevant": ["api-rate-limits"], "tag": "paraphrase"}
+{"query": "Get notified on my server whenever something changes", "relevant": ["webhooks"], "tag": "paraphrase", "decoys": ["email-notifications"]}
+{"query": "Download a full copy of everything we have stored with you", "relevant": ["data-export"], "tag": "paraphrase", "decoys": ["gdpr-dpa"]}
+{"query": "I accidentally removed something important, can it be recovered?", "relevant": ["data-retention"], "tag": "paraphrase"}
+{"query": "Connect the tool our engineers use for code reviews", "relevant": ["integrations"], "tag": "paraphrase"}
+{"query": "Can I keep working on a plane with no internet?", "relevant": ["mobile-app"], "tag": "paraphrase", "decoys": ["desktop-app"]}
+{"query": "Is the platform down right now?", "relevant": ["status-incidents"], "tag": "paraphrase", "decoys": ["maintenance-windows"]}
+{"query": "A secret key leaked in our repo, what should we do?", "relevant": ["api-tokens"], "tag": "paraphrase"}
+{"query": "Add an extra layer of login protection besides a password", "relevant": ["two-factor"], "tag": "paraphrase"}
+{"query": "I can't get into my account anymore", "relevant": ["password-reset"], "tag": "paraphrase"}
+{"query": "Is it cheaper to pay once a year?", "relevant": ["billing-cycles"], "tag": "paraphrase", "decoys": ["education-discount"]}
+{"query": "How much does it cost per person?", "relevant": ["plans"], "tag": "paraphrase", "decoys": ["seat-management"]}
+{"query": "When will I receive my bill each month?", "relevant": ["billing-cycles"], "tag": "paraphrase"}
+{"query": "What happens to our information after we cancel?", "relevant": ["data-retention"], "tag": "paraphrase", "decoys": ["delete-account"]}
+{"query": "Can our finance team pay with a purchase order?", "relevant": ["payment-methods"], "tag": "paraphrase"}
+{"query": "Do you guarantee availability for large customers?", "relevant": ["plans", "downtime-credits"], "tag": "paraphrase"}
+{"query": "Will you explain what went wrong after a big outage?", "relevant": ["status-incidents"], "tag": "paraphrase"}
+{"query": "SCIM provisioning with Azure AD", "relevant": ["scim-provisioning"], "tag": "keyword", "decoys": ["sso"]}
+{"query": "OAuth app authorization code flow with PKCE", "relevant": ["oauth-apps"], "tag": "keyword", "decoys": ["api-tokens"]}
+{"query": "Maximum file upload size on the Free plan", "relevant": ["storage-limits"], "tag": "keyword"}
+{"query": "Import tasks from Trello or Jira", "relevant": ["data-import"], "tag": "keyword", "decoys": ["data-export"]}
+{"query": "When is scheduled maintenance?", "relevant": ["maintenance-windows"], "tag": "keyword", "decoys": ["status-incidents"]}
+{"query": "Is there a desktop app for Windows?", "relevant": ["desktop-app"], "tag": "keyword", "decoys": ["mobile-app"]}
+{"query": "Change email notification digest frequency", "relevant": ["email-notifications"], "tag": "keyword"}
+{"query": "Nonprofit discount application", "relevant": ["education-discount"], "tag": "keyword"}
+{"query": "Upload a tax exemption certificate", "relevant": ["taxes"], "tag": "keyword"}
+{"query": "Session timeout for inactive users", "relevant": ["session-timeout"], "tag": "keyword"}
+{"query": "Download the audit log as CSV", "relevant": ["audit-logs"], "tag": "keyword"}
+{"query": "Difference between admin, member and guest roles", "relevant": ["roles-permissions"], "tag": "keyword"}
+{"query": "How many guests can I invite per paid seat?", "relevant": ["guest-access"], "tag": "keyword"}
+{"query": "Transfer workspace ownership to another admin", "relevant": ["workspace-transfer"], "tag": "keyword"}
+{"query": "Search filters like assignee:me and status:open", "relevant": ["search"], "tag": "keyword"}
+{"query": "Automation rule runs per month on Pro", "relevant": ["automations"], "tag": "keyword"}
+{"query": "Save a project as a template", "relevant": ["templates"], "tag": "keyword"}
+{"query": "Create a recurring task every second Tuesday", "relevant": ["recurring-tasks"], "tag": "keyword"}
+{"query": "Mark time entries as billable", "relevant": ["time-tracking"], "tag": "keyword"}
+{"query": "Sign the data processing agreement (DPA)", "relevant": ["gdpr-dpa"], "tag": "keyword"}
+{"query": "Accounts should be created automatically when we hire someone", "relevant": ["scim-provisioning"], "tag": "paraphrase", "decoys": ["sso"]}
+{"query": "Let a third-party app act on behalf of our users", "relevant": ["oauth-apps"], "tag": "paraphrase", "decoys": ["api-tokens"]}
+{"query": "We ran out of space for attachments", "relevant": ["storage-limits"], "tag": "paraphrase"}
+{"query": "Move our existing boards over from another tool", "relevant": ["data-import"], "tag": "paraphrase", "decoys": ["data-export"]}
+{"query": "Will there be planned downtime this weekend?", "relevant": ["maintenance-windows"], "tag": "paraphrase", "decoys": ["status-incidents"]}
+{"query": "Can I use it as a native program on my laptop?", "relevant": ["desktop-app"], "tag": "paraphrase", "decoys": ["mobile-app"]}
+{"query": "I get too many messages in my inbox from you", "relevant": ["email-notifications"], "tag": "paraphrase"}
+{"query": "We are a charity, do you offer reduced pricing?", "relevant": ["education-discount"], "tag": "paraphrase"}
+{"query": "Our school doesn't pay sales tax", "relevant": ["taxes", "education-discount"], "tag": "paraphrase"}
+{"query": "People should be logged out automatically if they walk away", "relevant": ["session-timeout"], "tag": "paraphrase"}
+{"query": "Who changed this permission and when?", "relevant": ["audit-logs"], "tag": "paraphrase"}
+{"query": "Let an outside contractor see just one project", "relevant": ["guest-access"], "tag": "paraphrase", "decoys": ["roles-permissions"]}
+{"query": "I'm leaving the company, how do I hand over the workspace?", "relevant": ["workspace-transfer"], "tag": "paraphrase", "decoys": ["delete-account"]}
+{"query": "Find that comment someone wrote last week", "relevant": ["search"], "tag": "paraphrase"}
+{"query": "Close finished work automatically without doing it by hand", "relevant": ["automations"], "tag": "paraphrase"}
+{"query": "Start new client projects from the same standard structure", "relevant": ["templates"], "tag": "paraphrase"}
+{"query": "Remind the team about the weekly report every Friday", "relevant": ["recurring-tasks"], "tag": "paraphrase"}
+{"query": "How many hours did we spend on this client?", "relevant": ["time-tracking"], "tag": "paraphrase", "decoys": ["reports-dashboards"]}
+{"query": "Share progress charts with a stakeholder who has no account", "relevant": ["reports-dashboards"], "tag": "paraphrase"}
+{"query": "Keep our data stored inside Europe", "relevant": ["data-residency"], "tag": "paraphrase", "decoys": ["gdpr-dpa"]}
+{"query": "We want SSO and automatic deprovisioning of leavers", "relevant": ["sso", "scim-provisioning"], "tag": "multi-doc"}
+{"query": "Which security features need the Enterprise plan?", "relevant": ["plans", "sso", "audit-logs", "ip-allowlist", "data-residency", "session-timeout"], "tag": "multi-doc"}
+{"query": "Moving from Asana: how do we import and later export everything?", "relevant": ["data-import", "data-export"], "tag": "multi-doc"}
+{"query": "Got charged after removing a user, and want that money back", "relevant": ["seat-management", "refunds"], "tag": "multi-doc"}
+{"query": "How do API tokens interact with IP allowlisting?", "relevant": ["api-tokens", "ip-allowlist"], "tag": "multi-doc"}
+{"query": "Outage compensation and where to read the incident report", "relevant": ["downtime-credits", "status-incidents"], "tag": "multi-doc"}
+{"query": "Discounts available for a nonprofit paying yearly", "relevant": ["education-discount", "billing-cycles"], "tag": "multi-doc"}
+{"query": "Tax and VAT details on invoices", "relevant": ["taxes", "billing-cycles"], "tag": "multi-doc"}
+{"query": "Offline support on phone versus computer", "relevant": ["mobile-app", "desktop-app"], "tag": "multi-doc"}
+{"query": "Notifications by email and push on mobile", "relevant": ["email-notifications", "mobile-app"], "tag": "multi-doc"}
+{"query": "GDPR erasure request and how long backups keep data", "relevant": ["gdpr-dpa", "data-retention"], "tag": "multi-doc"}
+{"query": "Owner wants to delete their account and leave", "relevant": ["delete-account", "workspace-transfer"], "tag": "multi-doc"}
+{"query": "Automate a weekly checklist that repeats from a template", "relevant": ["recurring-tasks", "templates"], "tag": "multi-doc"}
+{"query": "Billable hours report for a client every week", "relevant": ["time-tracking", "reports-dashboards"], "tag": "multi-doc"}
+{"query": "What can guests do and what does a guest cost?", "relevant": ["guest-access", "roles-permissions"], "tag": "multi-doc"}
+{"query": "Do you refund us when the service is down?", "relevant": ["downtime-credits"], "tag": "hard-negative", "decoys": ["refunds", "status-incidents"]}
+{"query": "Is the SLA compensation paid as cash?", "relevant": ["downtime-credits"], "tag": "hard-negative", "decoys": ["refunds"]}
+{"query": "Okta provisioning token", "relevant": ["scim-provisioning"], "tag": "hard-negative", "decoys": ["sso"]}
+{"query": "Does deactivating a user in Okta free up their seat?", "relevant": ["scim-provisioning"], "tag": "hard-negative", "decoys": ["seat-management", "sso"]}
+{"query": "How long is an OAuth access token valid?", "relevant": ["oauth-apps"], "tag": "hard-negative", "decoys": ["api-tokens", "session-timeout"]}
+{"query": "Revoke a connected app's access to my account", "relevant": ["oauth-apps"], "tag": "hard-negative", "decoys": ["api-tokens"]}
+{"query": "What is the upload limit?", "relevant": ["storage-limits"], "tag": "hard-negative", "decoys": ["api-rate-limits"]}
+{"query": "Limits on the Free plan for files", "relevant": ["storage-limits"], "tag": "hard-negative", "decoys": ["api-rate-limits", "plans"]}
+{"query": "Import a CSV file", "relevant": ["data-import"], "tag": "hard-negative", "decoys": ["data-export", "time-tracking"]}
+{"query": "Are attachments included when I bring data in?", "relevant": ["data-import"], "tag": "hard-negative", "decoys": ["data-export"]}
+{"query": "Is the app read-only during the Sunday window?", "relevant": ["maintenance-windows"], "tag": "hard-negative", "decoys": ["status-incidents"]}
+{"query": "Does maintenance count against the uptime SLA?", "relevant": ["maintenance-windows"], "tag": "hard-negative", "decoys": ["downtime-credits", "plans"]}
+{"query": "Does the Mac app work offline?", "relevant": ["desktop-app"], "tag": "hard-negative", "decoys": ["mobile-app"]}
+{"query": "Delete my user account but keep the workspace", "relevant": ["delete-account"], "tag": "hard-negative", "decoys": ["data-retention"]}
+{"query": "What happens to my comments if I delete my account?", "relevant": ["delete-account"], "tag": "hard-negative", "decoys": ["data-retention"]}
+{"query": "Turn off email when someone mentions me", "relevant": ["email-notifications"], "tag": "hard-negative", "decoys": ["mobile-app"]}
+{"query": "Can the education discount be combined with annual billing?", "relevant": ["education-discount"], "tag": "hard-negative", "decoys": ["billing-cycles"]}
+{"query": "Refund of sales tax on old invoices", "relevant": ["taxes"], "tag": "hard-negative", "decoys": ["refunds", "billing-cycles"]}
+{"query": "Sign in again with Face ID on mobile", "relevant": ["session-timeout"], "tag": "hard-negative", "decoys": ["two-factor", "mobile-app"]}
+{"query": "How long are audit events kept by default?", "relevant": ["audit-logs"], "tag": "hard-negative", "decoys": ["data-retention"]}
+{"query": "Can guests install integrations?", "relevant": ["guest-access"], "tag": "hard-negative", "decoys": ["integrations"]}
+{"query": "Is the prorated charge refunded when I remove a seat?", "relevant": ["seat-management"], "tag": "hard-negative", "decoys": ["refunds"]}
+{"query": "Move an existing workspace from the US to the EU region", "relevant": ["data-residency"], "tag": "hard-negative", "decoys": ["workspace-transfer", "data-export"]}
+{"query": "Block API calls from outside our office network", "relevant": ["ip-allowlist"], "tag": "hard-negative", "decoys": ["api-rate-limits", "api-tokens"]}
+{"query": "Do automation rules respect permissions?", "relevant": ["automations"], "tag": "hard-negative", "decoys": ["roles-permissions", "search"]}

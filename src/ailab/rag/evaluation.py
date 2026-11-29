@@ -7,6 +7,10 @@ list of chunks is collapsed to a ranked list of unique documents, then scored:
 * recall@k  - share of the relevant docs found in the top k
 * MRR       - 1 / rank of the first relevant doc (0 if none in the ranking)
 * nDCG@k    - rank-aware score with binary relevance, 1.0 = ideal ordering
+* decoy@1   - for examples that list decoy documents (near-misses that share vocabulary
+              but answer a different question): share where a decoy ranked first
+
+``bootstrap_ci`` and ``paired_bootstrap`` say how much of a difference is noise.
 
 Measuring retrieval separately from generation tells you which half of a RAG
 system to fix: a model can't cite a passage the retriever never returned.
@@ -16,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -29,6 +34,7 @@ class EvalExample:
     query: str
     relevant: frozenset[str]
     tag: str = "all"
+    decoys: frozenset[str] = frozenset()
 
 
 def hit_at_k(ranked: Sequence[str], relevant: Iterable[str], k: int) -> float:
@@ -73,7 +79,14 @@ class EvalReport:
         return sum(r[metric] for r in rows) / len(rows) if rows else 0.0
 
     def summary(self, tag: str | None = None) -> dict[str, float]:
-        return {m: self._mean(m, tag) for m in ("hit", "recall", "mrr", "ndcg")}
+        out = {m: self._mean(m, tag) for m in ("hit", "recall", "mrr", "ndcg")}
+        with_decoys = [r for r in self.per_query if r["decoy_top1"] is not None and tag in (None, r["tag"])]
+        if with_decoys:
+            out["decoy@1"] = sum(r["decoy_top1"] for r in with_decoys) / len(with_decoys)
+        return out
+
+    def values(self, metric: str, tag: str | None = None) -> list[float]:
+        return [r[metric] for r in self.per_query if tag is None or r["tag"] == tag]
 
     @property
     def tags(self) -> list[str]:
@@ -102,6 +115,7 @@ def evaluate_retrieval(
                 "recall": recall_at_k(ranked, ex.relevant, k),
                 "mrr": reciprocal_rank(ranked, ex.relevant),
                 "ndcg": ndcg_at_k(ranked, ex.relevant, k),
+                "decoy_top1": (float(bool(ranked) and ranked[0] in ex.decoys) if ex.decoys else None),
             }
         )
     return report
@@ -113,7 +127,14 @@ def load_eval_set(path: str | Path) -> list[EvalExample]:
     for line in Path(path).read_text().splitlines():
         if line.strip():
             row = json.loads(line)
-            examples.append(EvalExample(row["query"], frozenset(row["relevant"]), row.get("tag", "all")))
+            examples.append(
+                EvalExample(
+                    row["query"],
+                    frozenset(row["relevant"]),
+                    row.get("tag", "all"),
+                    frozenset(row.get("decoys", ())),
+                )
+            )
     return examples
 
 
@@ -122,3 +143,40 @@ def tag_counts(examples: Sequence[EvalExample]) -> dict[str, int]:
     for ex in examples:
         counts[ex.tag] += 1
     return dict(counts)
+
+
+def bootstrap_ci(
+    values: Sequence[float], n: int = 2000, level: float = 0.95, seed: int = 0
+) -> tuple[float, float, float]:
+    """Mean with a percentile bootstrap confidence interval: (mean, low, high).
+
+    Resamples queries with replacement, so it answers "how much would this number move
+    with a different sample of queries like these?"."""
+    if not values:
+        return 0.0, 0.0, 0.0
+    rng = random.Random(seed)
+    means = sorted(sum(rng.choices(values, k=len(values))) / len(values) for _ in range(n))
+    lo = means[int((1 - level) / 2 * n)]
+    hi = means[min(n - 1, int((1 + level) / 2 * n))]
+    return sum(values) / len(values), lo, hi
+
+
+def paired_bootstrap(
+    a: Sequence[float], b: Sequence[float], n: int = 2000, seed: int = 0
+) -> tuple[float, float]:
+    """Compare two systems scored on the *same* queries.
+
+    Returns (mean difference a - b, share of resamples where a beats b). Pairing by
+    query removes query difficulty from the comparison, so it is far more sensitive
+    than comparing two separate confidence intervals."""
+    if len(a) != len(b):
+        raise ValueError("score lists must be paired by query")
+    if not a:
+        return 0.0, 0.5
+    diffs = [x - y for x, y in zip(a, b, strict=True)]
+    rng = random.Random(seed)
+    wins = 0.0
+    for _ in range(n):
+        mean = sum(rng.choices(diffs, k=len(diffs))) / len(diffs)
+        wins += 1.0 if mean > 0 else 0.5 if mean == 0 else 0.0
+    return sum(diffs) / len(diffs), wins / n
