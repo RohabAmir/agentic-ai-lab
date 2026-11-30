@@ -67,6 +67,8 @@ python examples/multi_agent_demo.py "Write a customer FAQ entry about API rate l
 python examples/triage_demo.py
 python examples/bench_ann.py         # exact vs. IVF vs. HNSW
 python examples/eval_retrieval.py    # BM25 vs. hashing vs. neural retrieval
+python examples/eval_blending.py     # blend first-stage and reranker scores
+python examples/eval_routing.py      # rerank only the queries that need it
 ```
 
 ## Retrieval eval
@@ -141,6 +143,37 @@ beat both endpoints: +0.017 MRR over dense alone and +0.027 over the reranker al
 (P = 0.93 for each). That is promising but not yet conclusive. For hybrid, the blend only
 matched the reranker alone. The blend works here because the two stages fail on *different*
 queries (dense on hard negatives, the reranker on paraphrases).
+
+### Query routing: rerank only when it helps
+
+The reranker wins on hard negatives and loses on paraphrases, so why not decide per query?
+`RoutedRetriever` sends each query to a named pipeline chosen by a `Router`, using only what is
+known at query time (never the eval tags):
+
+- `ThresholdRouter` + `lexical_strength`: top BM25 score per query term. High when the query
+  uses the corpus's own words (keyword and hard-negative queries), low for paraphrases.
+- `ThresholdRouter` + `dense_confidence`: the top embedding similarity.
+- `LLMRouter`: Claude picks a route from plain-language descriptions (structured output).
+
+`python examples/eval_routing.py` chooses the threshold on 60 queries, scores the other 60,
+and swaps (MRR@3, MiniLM dense vs. MiniLM dense → ms-marco cross-encoder):
+
+| strategy | held-out MRR | reranker calls | P(better than always dense) |
+|---|---|---|---|
+| always dense | 0.901 | 0% | – |
+| always rerank | 0.887 | 100% | – |
+| route on `lexical_strength` | 0.914 | 68% | 0.80 |
+| route on `dense_confidence` | 0.919 | 78% | 0.83 |
+| oracle (picks the better route using labels) | 0.954 | – | upper bound |
+
+The routers behave as intended: `lexical_strength` reranks 80% of hard negatives but only 28%
+of paraphrases, and both routers beat always-reranking while skipping 22-32% of reranker
+calls (P = 0.90 and 0.97). They capture a quarter to a third of the oracle's headroom, and their edge
+over plain dense retrieval is not significant. The reranker changes the result for only 24 of
+120 queries, so there is little for any router to win, and the threshold picked for
+`lexical_strength` moved a lot between folds (1.63 vs. 1.02). The machinery is ready for a
+corpus where the two routes disagree more often; `LLMRouter` is tested but not yet evaluated
+(it needs an API key).
 
 ### How the conclusions changed from 40 to 120 queries
 

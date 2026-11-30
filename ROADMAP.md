@@ -9,6 +9,7 @@
 - [x] Cross-encoder and LLM rerankers, measured with the eval
 - [x] Score blending between first stage and reranker, with an alpha sweep and 2-fold CV
 - [x] Eval set v2: 120 queries / 41 docs with multi-doc and hard-negative queries, decoy@1, bootstrap CIs and paired tests
+- [x] Query routing (threshold and LLM routers) with an oracle upper bound and cross-validated thresholds
 - [x] State-graph orchestration engine with routing, retries, interrupts/resume
 - [x] Tool-using agent and a supervisor/worker multi-agent system
 - [x] Ticket-triage automation with structured outputs and human review
@@ -20,7 +21,7 @@
 - [ ] Fusion experiments: RRF k, score-based (convex) fusion, query-dependent weighting
 - [ ] Query rewriting / HyDE, and contextual chunk headers
 - [ ] Answer faithfulness scoring: does the generated answer stick to the retrieved sources?
-- [ ] Route queries by type (e.g. rerank only when a decoy is likely) instead of one pipeline for all
+- [ ] Evaluate `LLMRouter` (Claude) against the threshold routers, including its latency and cost
 - [ ] Have someone else write a held-out batch of queries, to check for author bias in the eval set
 
 ### Vector DB

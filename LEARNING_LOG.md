@@ -4,6 +4,30 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-11-30 - Query routing
+
+**Built**
+- `Router` protocol with `ThresholdRouter` (features: `lexical_strength`, `dense_confidence`)
+  and `LLMRouter`, plus `RoutedRetriever`, which counts decisions.
+- `examples/eval_routing.py`: cross-validated thresholds, paired tests, per-tag routing rates
+  and an oracle router as the upper bound.
+
+**Learned**
+- Compute the ceiling before building. The reranker changed the outcome on only 24 of 120
+  queries, so even a perfect router adds at most +0.05 MRR. That framed every later number.
+- My first hypothesis was wrong: the gap between the top two dense scores had no correlation
+  with when reranking helps (-0.02). Lexical strength (0.20) and top similarity (0.18) did.
+- The routers did the right thing for the right reasons (paraphrases mostly skip the reranker)
+  and beat always-reranking with 22-32% fewer reranker calls, but their gain over plain dense
+  retrieval was not significant (P = 0.80-0.83).
+- A cheap feature with a weak signal gives an unstable threshold: 1.63 on one fold, 1.02 on
+  the other. More data, or combining features, would be needed before trusting it.
+
+**Next**
+- Evaluate the Claude router; answer faithfulness scoring.
+
+---
+
 ## 2026-11-29 - Growing the eval set (v2)
 
 **Built**
