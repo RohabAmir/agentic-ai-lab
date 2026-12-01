@@ -4,6 +4,29 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-01 - HNSW deletes and persistence
+
+**Built**
+- Tombstone deletes, a search that widens its beam when tombstones crowd out live results,
+  `rebuild()` with an optional automatic threshold, and versioned `save()` / `load()`.
+- Delete/rebuild rows in the ANN benchmark.
+
+**Learned**
+- Deleting a node outright breaks the graph: other nodes route through it. Tombstones keep
+  the paths and hide the node, which is how hnswlib and most vector databases do it.
+- A fixed-width beam silently returns fewer than k results once most of its candidates are
+  tombstones. Widening on demand fixed that; a test with 3 live nodes out of 400 covers it.
+- The cost of tombstones is non-linear: no measurable cost at 30% deleted, 1.7x the
+  distance work at 70%, 6x at 90%. Recall held throughout, so this only shows up in latency
+  and would be easy to miss without measuring it.
+- Exact persistence needs the random-number state too. Without it, a loaded index assigns
+  different layers to new vectors than the original would have, and the two drift apart.
+
+**Next**
+- A vectorized search path, then use HNSW inside `VectorStore`.
+
+---
+
 ## 2026-11-30 - Query routing
 
 **Built**

@@ -199,6 +199,32 @@ brute force, but building the graph in pure Python is roughly 1000x slower than 
 two. On this small, well-clustered set IVF is fastest. HNSW's advantage grows with corpus
 size, and a compiled implementation removes most of the build cost.
 
+### HNSW deletes and persistence
+
+`index.delete(ids)` marks vectors as *tombstones*, as hnswlib does. They stay in the graph so
+searches can still route through them, but they are never returned; if tombstones crowd live
+results out of the beam, the search widens itself. `rebuild()` compacts the graph, and
+`HNSWIndex(..., max_tombstone_ratio=0.3)` does that automatically. `save()` / `load()` store
+the vectors, the graph, the tombstones and the random-number state, so a loaded index returns
+identical results and makes identical choices on later inserts. The manifest is written
+through an atomic rename, so an interrupted save never leaves a half-written index.
+
+`python examples/bench_ann.py --n 3000 --deletes` (ef=32, k=10, recall against exact search
+over the remaining vectors):
+
+| deleted | state | recall@10 | query | distance evals / query | rebuild time |
+|---|---|---|---|---|---|
+| 30% | tombstoned | 1.000 | 0.29 ms | 282 | |
+| 30% | rebuilt | 1.000 | 0.30 ms | 293 | 5.1 s |
+| 70% | tombstoned | 1.000 | 0.53 ms | 495 | |
+| 70% | rebuilt | 1.000 | 0.28 ms | 300 | 1.8 s |
+| 90% | tombstoned | 0.998 | 1.69 ms | 1,561 | |
+| 90% | rebuilt | 1.000 | 0.25 ms | 249 | 0.5 s |
+
+Tombstones are nearly free up to about a third of the index. Past that, the search keeps its
+recall by widening, but the work grows: at 90% deleted each query does 6x the distance
+calculations and takes almost 7x longer. That is why the automatic rebuild threshold exists.
+
 ## Design notes
 
 - **Why build it from scratch?** To learn the trade-offs: chunk size vs. recall, exact vs. ANN

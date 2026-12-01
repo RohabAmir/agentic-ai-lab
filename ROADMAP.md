@@ -4,6 +4,7 @@
 - [x] Vector store with metadata filters and persistence
 - [x] IVF approximate index with a recall test against exact search
 - [x] HNSW index with the neighbour-selection heuristic, plus an exact/IVF/HNSW benchmark
+- [x] HNSW deletes (tombstones, self-widening search, rebuild) and exact save/load
 - [x] RAG pipeline: chunking, hashing embeddings, BM25, hybrid retrieval with RRF, cited answers
 - [x] Neural embeddings (sentence-transformers) and a retrieval eval (hit@k, recall@k, MRR, nDCG)
 - [x] Cross-encoder and LLM rerankers, measured with the eval
@@ -25,7 +26,7 @@
 - [ ] Have someone else write a held-out batch of queries, to check for author bias in the eval set
 
 ### Vector DB
-- [ ] HNSW: deletes, persistence, and a vectorized/compiled search path
+- [ ] HNSW: a vectorized/compiled search path, and plugging it into `VectorStore` as an index option
 - [ ] Product quantization
 - [ ] Adapters for pgvector and Qdrant behind the same interface
 
