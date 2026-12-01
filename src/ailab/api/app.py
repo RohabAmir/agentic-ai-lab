@@ -1,0 +1,297 @@
+"""HTTP API for the lab: document ingest, search, grounded Q&A and ticket triage.
+
+    pip install -e ".[api]"
+    ailab-api                       # or: uvicorn ailab.api.app:app --reload
+
+Configuration (environment variables):
+
+* ``ANTHROPIC_API_KEY`` - use Claude; without it the service runs in offline mode
+* ``AILAB_API_KEY``     - if set, every endpoint except /health needs ``X-API-Key``
+* ``AILAB_EMBEDDER``    - ``hashing`` (default, no download) or a sentence-transformers model name
+* ``AILAB_SEED_DIR``    - a folder of .md files to ingest at startup
+* ``AILAB_HOST`` / ``AILAB_PORT`` - bind address for ``ailab-api``
+
+Interactive docs are served at /docs.
+"""
+
+from __future__ import annotations
+
+import os
+import secrets
+import threading
+import uuid
+from collections import OrderedDict
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from ailab import __version__
+from ailab.automations import Ticket, TriageDecision, TriageWorkflow
+from ailab.llm import LLM, LLMRefusal
+from ailab.orchestration import GraphRun
+from ailab.rag import Embedder, HashingEmbedder, RAGPipeline
+
+from .offline import OfflineLLM
+
+
+# ----------------------------------------------------------------------------- settings
+class Settings(BaseModel):
+    api_key: str | None = None
+    embedder: str = "hashing"
+    seed_dir: str | None = None
+    chunk_size: int = 600
+    overlap: int = 80
+    top_k: int = 4
+    max_triage_runs: int = 1000
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        return cls(
+            api_key=os.environ.get("AILAB_API_KEY") or None,
+            embedder=os.environ.get("AILAB_EMBEDDER", "hashing"),
+            seed_dir=os.environ.get("AILAB_SEED_DIR") or None,
+        )
+
+
+def default_llm() -> LLM:
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        from ailab.llm import ClaudeLLM
+
+        return ClaudeLLM()
+    return OfflineLLM()
+
+
+def make_embedder(name: str) -> Embedder:
+    if name == "hashing":
+        return HashingEmbedder()
+    from ailab.rag import SentenceTransformerEmbedder
+
+    return SentenceTransformerEmbedder(name)
+
+
+# ----------------------------------------------------------------------------- schemas
+class DocumentIn(BaseModel):
+    doc_id: str = Field(min_length=1, max_length=200, pattern=r"^[\w.\-]+$")
+    text: str = Field(min_length=1, max_length=200_000)
+    metadata: dict[str, str | int | float | bool] = Field(default_factory=dict)
+
+
+class DocumentOut(BaseModel):
+    doc_id: str
+    chunks: int
+    replaced: bool = Field(description="True if a document with this id existed and was replaced.")
+
+
+class SearchIn(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    k: int = Field(default=5, ge=1, le=50)
+    mode: Literal["hybrid", "dense", "sparse"] | None = None
+
+
+class Hit(BaseModel):
+    chunk_id: str
+    doc_id: str
+    score: float
+    text: str
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+
+
+class Source(BaseModel):
+    n: int
+    chunk_id: str
+    doc_id: str
+    text: str
+
+
+class AskOut(BaseModel):
+    answer: str
+    grounded: bool
+    cited: list[int]
+    sources: list[Source]
+    model: str
+
+
+class TicketIn(BaseModel):
+    subject: str = Field(min_length=1, max_length=300)
+    body: str = Field(default="", max_length=20_000)
+
+
+class TriageOut(BaseModel):
+    run_id: str
+    status: Literal["done", "needs_review"]
+    decision: TriageDecision
+    path: list[str]
+    action: str | None = None
+    reply: str | None = None
+    issue_title: str | None = None
+
+
+class ReviewIn(BaseModel):
+    approved: bool
+
+
+# ----------------------------------------------------------------------------- app
+def create_app(
+    llm: LLM | None = None,
+    embedder: Embedder | None = None,
+    settings: Settings | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    llm = llm or default_llm()
+    rag = RAGPipeline(
+        llm,
+        embedder=embedder or make_embedder(settings.embedder),
+        chunk_size=settings.chunk_size,
+        overlap=settings.overlap,
+        top_k=settings.top_k,
+    )
+    triage = TriageWorkflow(llm, rag)
+    runs: OrderedDict[str, GraphRun] = OrderedDict()
+    # Endpoints are sync and run in a thread pool; one lock keeps index updates and
+    # reads from interleaving (NumPy arrays and dicts are replaced during writes).
+    lock = threading.RLock()
+    if settings.seed_dir:
+        rag.ingest_dir(Path(settings.seed_dir))
+
+    app = FastAPI(
+        title="agentic-ai-lab API",
+        version=__version__,
+        description="Document ingest, hybrid search, grounded Q&A with citations, and ticket triage.",
+    )
+    app.state.rag, app.state.triage, app.state.runs = rag, triage, runs
+
+    def require_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
+        if settings.api_key and not (x_api_key and secrets.compare_digest(x_api_key, settings.api_key)):
+            raise HTTPException(status_code=401, detail="missing or invalid X-API-Key")
+
+    auth = [Depends(require_key)]
+
+    @app.exception_handler(LLMRefusal)
+    def refusal_handler(request: Request, exc: LLMRefusal) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": f"the model declined: {exc}"})
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        with lock:
+            docs, chunks = len(rag.retriever.doc_ids()), len(rag.retriever.chunks)
+        return {
+            "status": "ok",
+            "version": __version__,
+            "llm": getattr(llm, "name", None) or getattr(llm, "model", type(llm).__name__),
+            "documents": docs,
+            "chunks": chunks,
+        }
+
+    @app.post("/documents", response_model=DocumentOut, status_code=201, dependencies=auth)
+    def add_document(doc: DocumentIn) -> DocumentOut:
+        with lock:
+            replaced = rag.retriever.delete_doc(doc.doc_id)  # re-posting a doc replaces it
+            n = rag.ingest_text(doc.text, doc_id=doc.doc_id, **doc.metadata)
+        return DocumentOut(doc_id=doc.doc_id, chunks=n, replaced=bool(replaced))
+
+    @app.get("/documents", dependencies=auth)
+    def list_documents() -> dict[str, list[str]]:
+        with lock:
+            return {"documents": rag.retriever.doc_ids()}
+
+    @app.delete("/documents/{doc_id}", status_code=204, dependencies=auth)
+    def delete_document(doc_id: str) -> None:
+        with lock:
+            if not rag.retriever.delete_doc(doc_id):
+                raise HTTPException(status_code=404, detail=f"no document '{doc_id}'")
+
+    @app.post("/search", response_model=list[Hit], dependencies=auth)
+    def search(body: SearchIn) -> list[Hit]:
+        with lock:
+            retriever = rag.retriever
+            previous, retriever.mode = retriever.mode, body.mode or retriever.mode
+            try:
+                scored = retriever.retrieve_scored(body.query, k=body.k)
+            finally:
+                retriever.mode = previous
+        return [
+            Hit(chunk_id=c.id, doc_id=c.metadata.get("doc_id", c.id), score=round(s, 6), text=c.text)
+            for c, s in scored
+        ]
+
+    @app.post("/ask", response_model=AskOut, dependencies=auth)
+    def ask(body: AskIn) -> AskOut:
+        with lock:
+            answer = rag.query(body.question)
+        return AskOut(
+            answer=answer.text,
+            grounded=answer.grounded,
+            cited=answer.cited,
+            sources=[
+                Source(n=i, chunk_id=c.id, doc_id=c.metadata.get("doc_id", c.id), text=c.text)
+                for i, c in enumerate(answer.sources, 1)
+            ],
+            model=getattr(llm, "name", None) or getattr(llm, "model", type(llm).__name__),
+        )
+
+    def triage_out(run_id: str, run: GraphRun) -> TriageOut:
+        st = run.state
+        return TriageOut(
+            run_id=run_id,
+            status="done" if run.finished else "needs_review",
+            decision=st["decision"],
+            path=run.path,
+            action=st.get("action"),
+            reply=st.get("reply"),
+            issue_title=st.get("issue_title"),
+        )
+
+    @app.post("/triage", response_model=TriageOut, dependencies=auth)
+    def triage_ticket(body: TicketIn) -> TriageOut:
+        run_id = uuid.uuid4().hex
+        with lock:
+            run = triage.run(Ticket(run_id, body.subject, body.body))
+            runs[run_id] = run
+            while len(runs) > settings.max_triage_runs:
+                runs.popitem(last=False)  # forget the oldest runs; bounded memory
+        return triage_out(run_id, run)
+
+    @app.get("/triage/{run_id}", response_model=TriageOut, dependencies=auth)
+    def get_triage(run_id: str) -> TriageOut:
+        with lock:
+            run = runs.get(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="unknown run_id")
+        return triage_out(run_id, run)
+
+    @app.post("/triage/{run_id}/review", response_model=TriageOut, dependencies=auth)
+    def review_triage(run_id: str, body: ReviewIn) -> TriageOut:
+        with lock:
+            run = runs.get(run_id)
+            if run is None:
+                raise HTTPException(status_code=404, detail="unknown run_id")
+            if run.finished:
+                raise HTTPException(status_code=409, detail="this run does not need review")
+            run = triage.approve(run, body.approved)
+            runs[run_id] = run
+        return triage_out(run_id, run)
+
+    return app
+
+
+def main() -> None:
+    import uvicorn
+
+    uvicorn.run(
+        create_app(),
+        host=os.environ.get("AILAB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("AILAB_PORT", "8000")),
+    )
+
+
+def __getattr__(name: str):
+    # `uvicorn ailab.api.app:app` builds the app lazily from the environment.
+    if name == "app":
+        return create_app()
+    raise AttributeError(name)

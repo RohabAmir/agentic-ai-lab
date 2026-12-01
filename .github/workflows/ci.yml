@@ -20,3 +20,20 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t agentic-ai-lab .
+      - name: Smoke test
+        run: |
+          docker run -d --name api -p 8000:8000 agentic-ai-lab
+          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/health
+          curl --fail -X POST http://localhost:8000/ask \
+            -H 'content-type: application/json' \
+            -d '{"question": "How long do I have to request a refund?"}'
+      - name: Logs on failure
+        if: failure()
+        run: docker logs api

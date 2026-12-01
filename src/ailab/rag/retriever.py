@@ -41,6 +41,20 @@ class BM25:
             self.lengths.append(len(tokens))
             self.df.update(tf.keys())
 
+    def remove(self, ids: Sequence[str]) -> int:
+        """Drop documents and their document-frequency counts. Returns how many were removed."""
+        drop = set(ids)
+        keep = [i for i, id_ in enumerate(self.ids) if id_ not in drop]
+        removed = len(self.ids) - len(keep)
+        for i, id_ in enumerate(self.ids):
+            if id_ in drop:
+                self.df.subtract(self.tfs[i].keys())
+        self.df = +self.df  # drop terms whose count fell to zero
+        self.ids = [self.ids[i] for i in keep]
+        self.tfs = [self.tfs[i] for i in keep]
+        self.lengths = [self.lengths[i] for i in keep]
+        return removed
+
     def _tokens(self, text: str) -> list[str]:
         return [t for t in tokenize(text) if t not in self.stopwords]
 
@@ -109,6 +123,18 @@ class HybridRetriever:
         self.store.upsert([c.id for c in chunks], vectors, [c.metadata for c in chunks])
         self.bm25.add([c.id for c in chunks], [c.text for c in chunks])
         self.chunks.update({c.id: c for c in chunks})
+
+    def delete_doc(self, doc_id: str) -> int:
+        """Remove every chunk of ``doc_id`` from the vector store, BM25 and chunk map."""
+        ids = [cid for cid, c in self.chunks.items() if c.metadata.get("doc_id") == doc_id]
+        self.store.delete(ids)
+        self.bm25.remove(ids)
+        for cid in ids:
+            del self.chunks[cid]
+        return len(ids)
+
+    def doc_ids(self) -> list[str]:
+        return sorted({c.metadata.get("doc_id", c.id) for c in self.chunks.values()})
 
     def retrieve(self, query: str, k: int = 4, candidates: int = 20, where=None) -> list[Chunk]:
         return [c for c, _ in self.retrieve_scored(query, k, candidates, where)]

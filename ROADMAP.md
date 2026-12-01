@@ -5,6 +5,7 @@
 - [x] IVF approximate index with a recall test against exact search
 - [x] HNSW index with the neighbour-selection heuristic, plus an exact/IVF/HNSW benchmark
 - [x] HNSW deletes (tombstones, self-widening search, rebuild) and exact save/load
+- [x] FastAPI service: ingest, search, cited Q&A, triage with human review, auth, offline mode, Docker + CI smoke test
 - [x] RAG pipeline: chunking, hashing embeddings, BM25, hybrid retrieval with RRF, cited answers
 - [x] Neural embeddings (sentence-transformers) and a retrieval eval (hit@k, recall@k, MRR, nDCG)
 - [x] Cross-encoder and LLM rerankers, measured with the eval
@@ -38,6 +39,6 @@
 - [ ] Persistent checkpoints (SQLite) so runs survive restarts
 
 ### Full-stack
-- [ ] FastAPI service for the RAG + triage endpoints
+- [ ] Streaming answers (server-sent events) and persistent storage for the API's index
 - [ ] Small Next.js UI with streaming chat and source highlighting
 - [ ] Docker Compose deployment, tracing with OpenTelemetry

@@ -4,6 +4,32 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-01 - FastAPI service
+
+**Built**
+- `ailab.api`: endpoints for documents, search, cited Q&A and triage, including a
+  pause-and-review step that resumes the triage graph. API-key auth, input validation,
+  a bounded store of triage runs, and model refusals mapped to HTTP 422.
+- An offline mode (extractive answers, rule-based triage) so the service runs without a key.
+- A Dockerfile (non-root user, health check) and a CI job that builds and smoke-tests it.
+
+**Learned**
+- An app factory with injected dependencies made the API testable without a network or key:
+  the tests pass a scripted model, the same trick the rest of the lab uses.
+- Deleting a document touched three structures (vector store, BM25 statistics, chunk map);
+  BM25 needed its document frequencies decremented, or scores drift after deletes.
+- Sync FastAPI endpoints run in a thread pool, so the shared index needs a lock.
+- A per-request search mode must be restored after the request, or it leaks into later
+  ones; there is a test for that now.
+- Building the image here hit two environment problems: Docker Hub's anonymous rate limit,
+  and a TLS-inspecting proxy. I passed the proxy CA as a BuildKit secret so it is used
+  during `pip install` but never stored in an image layer, and checked the image for it.
+
+**Next**
+- Streaming answers, then a small web UI.
+
+---
+
 ## 2026-12-01 - HNSW deletes and persistence
 
 **Built**

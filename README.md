@@ -11,6 +11,7 @@ LangChain, LangGraph, LlamaIndex, FAISS and Pinecone do under the hood.
 | [`orchestration`](src/ailab/orchestration) | A small LangGraph-style state-graph engine | nodes/edges, conditional routing, cycles, checkpoints, retries, human-in-the-loop interrupts, Mermaid export |
 | [`agents`](src/ailab/agents) | Tool-using agent + supervisor/worker multi-agent system | hand-written agent loop, parallel tool calls, tool errors, turn limits, agents-as-tools delegation |
 | [`automations`](src/ailab/automations) | Support-ticket triage workflow | structured outputs (Pydantic), RAG-drafted replies, escalation, human review |
+| [`api`](src/ailab/api) | FastAPI service over all of the above | document ingest/delete, search, cited Q&A, triage with a human-review step, API-key auth, offline mode, Docker |
 
 LLM calls go through a small `LLM` protocol ([`llm.py`](src/ailab/llm.py)), so every module runs:
 
@@ -70,6 +71,55 @@ python examples/eval_retrieval.py    # BM25 vs. hashing vs. neural retrieval
 python examples/eval_blending.py     # blend first-stage and reranker scores
 python examples/eval_routing.py      # rerank only the queries that need it
 ```
+
+## HTTP API
+
+```bash
+pip install -e ".[api]"
+AILAB_SEED_DIR=examples/data/eval_v2/corpus ailab-api     # http://127.0.0.1:8000/docs
+```
+
+Or with Docker (seeded with the 41-document demo corpus):
+
+```bash
+docker build -t agentic-ai-lab .
+docker run -p 8000:8000 agentic-ai-lab                         # offline
+docker run -p 8000:8000 -e ANTHROPIC_API_KEY agentic-ai-lab     # answers with Claude
+```
+
+| method | path | what it does |
+|---|---|---|
+| GET | `/health` | status, model in use, document and chunk counts |
+| POST | `/documents` | add a document (`doc_id`, `text`, `metadata`); posting the same id replaces it |
+| GET | `/documents` | list document ids |
+| DELETE | `/documents/{doc_id}` | remove a document from both the vector index and BM25 |
+| POST | `/search` | hybrid, dense or sparse search with scores |
+| POST | `/ask` | grounded answer with numbered citations, sources and a `grounded` flag |
+| POST | `/triage` | classify a ticket and reply, escalate, or return `needs_review` |
+| GET | `/triage/{run_id}` | look up a triage run |
+| POST | `/triage/{run_id}/review` | approve or reject a paused run; the workflow resumes |
+
+```bash
+curl -s localhost:8000/ask -H 'content-type: application/json' \
+  -d '{"question": "How long do I have to request a refund?"}'
+# {"answer": "Purchases can be refunded within 14 days ... [1]", "grounded": true, "cited": [1], ...}
+```
+
+Configuration is by environment variable: `ANTHROPIC_API_KEY` switches from offline mode to
+Claude; `AILAB_API_KEY` requires an `X-API-Key` header on every endpoint except `/health`;
+`AILAB_EMBEDDER` picks `hashing` (default, no download) or a sentence-transformers model;
+`AILAB_SEED_DIR` ingests a folder of Markdown files at startup.
+
+Without an API key the service runs in **offline mode**: answers quote the first sentence of
+the top-ranked source (no generation, so nothing is made up, but nothing is synthesised either)
+and triage uses keyword rules. It is there so the API can be tried and tested end to end; the
+answers come from Claude only when a key is set. With the default hashing embedder, offline
+search also inherits the weaknesses measured below: "Does the mobile app work offline?"
+retrieves the desktop-app page, the decoy from the eval set; with
+`AILAB_EMBEDDER=sentence-transformers/all-MiniLM-L6-v2` it retrieves the mobile-app page.
+
+The app is built by `create_app(llm, embedder, settings)`, so tests inject a scripted model.
+CI runs the API tests on Python 3.10, 3.12 and 3.13, builds the Docker image and smoke-tests it.
 
 ## Retrieval eval
 
