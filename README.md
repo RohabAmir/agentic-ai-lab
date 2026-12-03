@@ -83,8 +83,8 @@ Or with Docker (seeded with the 41-document demo corpus):
 
 ```bash
 docker build -t agentic-ai-lab .
-docker run -p 8000:8000 agentic-ai-lab                         # offline
-docker run -p 8000:8000 -e ANTHROPIC_API_KEY agentic-ai-lab     # answers with Claude
+docker run -p 8000:8000 -v ailab-data:/data agentic-ai-lab                       # offline
+docker run -p 8000:8000 -v ailab-data:/data -e ANTHROPIC_API_KEY agentic-ai-lab   # answers with Claude
 ```
 
 | method | path | what it does |
@@ -169,6 +169,28 @@ the topic switches 1.00 → 0.92, which is the gap a model-based rewrite should 
 is tested but not yet evaluated (it needs an API key). Searching with both the raw and the
 merged query and fusing the rankings was worse (0.67 / 0.78), so it is not used.
 
+### Keeping the index across restarts
+
+With `AILAB_DATA_DIR` set, every document change is saved and the next start loads it:
+
+- **Documents are the source of truth; the index is a cache.** Each save stores the original
+  documents plus the chunks and vectors, tagged with a fingerprint of the embedder, its
+  dimension and the chunk settings. If the server starts with different settings, the saved
+  vectors are ignored and the index is rebuilt from the documents (`"loaded_from": "rebuilt"`
+  in `/health`), rather than mixing vectors from two embedding models.
+- **Crash-safe writes.** A save goes to a new `snap-*` directory and only becomes live when a
+  small `CURRENT` pointer file is atomically replaced. A crash mid-save leaves the previous
+  snapshot in place (there's a test that simulates one); old snapshots are then deleted.
+- **The seed folder runs once.** On later starts the saved data wins, so documents deleted
+  through the API don't come back.
+- **Damaged data stops the server** with an error instead of starting empty, because the next
+  save would otherwise overwrite the documents still on disk.
+
+BM25 statistics aren't stored; they are rebuilt from chunk text on load, which is cheap.
+Every save rewrites the whole snapshot. That is fine for thousands of documents, but a large
+corpus would want an append-only log. CI checks it in Docker: add a document, restart the
+container, and the document is still there.
+
 ### Streaming answers
 
 `POST /ask/stream` returns `text/event-stream`. Each event's `data` is JSON:
@@ -196,7 +218,8 @@ it run on: verified against a real uvicorn server, and covered by a regression t
 Configuration is by environment variable: `ANTHROPIC_API_KEY` switches from offline mode to
 Claude; `AILAB_API_KEY` requires an `X-API-Key` header on every endpoint except `/health`;
 `AILAB_EMBEDDER` picks `hashing` (default, no download) or a sentence-transformers model;
-`AILAB_SEED_DIR` ingests a folder of Markdown files at startup.
+`AILAB_SEED_DIR` ingests a folder of Markdown files on first start; `AILAB_DATA_DIR` keeps
+documents and the index on disk across restarts (the Docker image uses `/data`).
 
 Without an API key the service runs in **offline mode**: answers quote the first sentence of
 the top-ranked source (no generation, so nothing is made up, but nothing is synthesised either)

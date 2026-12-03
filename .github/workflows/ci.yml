@@ -40,6 +40,15 @@ jobs:
           grep -q '^event: done' stream.txt
           curl --fail -s http://localhost:8000/ | grep -q '<title>agentic-ai-lab</title>'
           curl --fail -s -o /dev/null http://localhost:8000/static/app.js
+      - name: Data survives a restart
+        run: |
+          curl --fail -s -X POST http://localhost:8000/documents \
+            -H 'content-type: application/json' \
+            -d '{"doc_id": "restart-check", "text": "Added before the restart."}'
+          docker restart api
+          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/health | tee health.json
+          grep -q '"loaded_from":"snapshot"' health.json
+          curl --fail -s http://localhost:8000/documents | grep -q restart-check
       - name: Logs on failure
         if: failure()
         run: docker logs api

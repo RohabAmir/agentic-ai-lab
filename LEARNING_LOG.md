@@ -4,6 +4,32 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-04 - Keeping the index across restarts
+
+**Built**
+- `rag.persistence`: save/load a pipeline as snapshots under a data directory, with an
+  atomic `CURRENT` pointer; the API saves after each change and loads on startup;
+  `/data` volume in the Docker image and a restart check in CI.
+
+**Learned**
+- Store the inputs, cache the outputs. Vectors only make sense for the embedder that made
+  them, so the snapshot keeps the documents and tags the vectors with a fingerprint;
+  changing models triggers a rebuild instead of silently mixing incompatible vectors.
+- Atomic replacement works for files, not directories, so the commit point is a pointer
+  file: write the new snapshot, then rename `CURRENT.tmp` over `CURRENT`. A simulated crash
+  in the middle of a save proves the old data stays live.
+- The dangerous failure is the quiet one. If unreadable data made the server start empty,
+  the next save would overwrite the real documents; refusing to start is safer.
+- Seeding has to be "first start only", or documents deleted through the API reappear on
+  every restart.
+- I checked it in a real container: delete a document, add one, replace the container,
+  and the new one loads the changes from the volume.
+
+**Next**
+- The evaluations that need an API key: Claude as condenser, reranker and router.
+
+---
+
 ## 2026-12-03 - Conversations and follow-up questions
 
 **Built**

@@ -68,6 +68,10 @@ class VectorStore:
     def __len__(self) -> int:
         return len(self._ids)
 
+    @property
+    def ids(self) -> list[str]:
+        return list(self._ids)
+
     def __contains__(self, item: str) -> bool:
         return item in self._pos
 

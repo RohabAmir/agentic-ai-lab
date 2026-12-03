@@ -54,6 +54,7 @@ class RAGPipeline:
         self.retriever = HybridRetriever(embedder or HashingEmbedder(), mode=retrieval_mode)
         self.reranker = reranker
         self.condenser = condenser or HeuristicCondenser()
+        self.documents: dict[str, dict] = {}  # doc_id -> {"text", "metadata"}
         self.max_history_turns = max_history_turns
         self.rerank_candidates = rerank_candidates
         self.chunk_size = chunk_size
@@ -61,11 +62,18 @@ class RAGPipeline:
         self.top_k = top_k
 
     def ingest_text(self, text: str, doc_id: str, **metadata) -> int:
+        """Index a document. Its original text is kept too, so the index can be rebuilt."""
         chunks = chunk_text(
             text, size=self.chunk_size, overlap=self.overlap, doc_id=doc_id, metadata=metadata
         )
         self.retriever.add(chunks)
+        self.documents[doc_id] = {"text": text, "metadata": dict(metadata)}
         return len(chunks)
+
+    def delete_doc(self, doc_id: str) -> int:
+        """Remove a document and its chunks. Returns how many chunks were removed."""
+        self.documents.pop(doc_id, None)
+        return self.retriever.delete_doc(doc_id)
 
     def ingest_dir(self, path: str | Path, pattern: str = "*.md") -> int:
         total = 0

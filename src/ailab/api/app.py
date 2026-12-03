@@ -37,7 +37,16 @@ from ailab import __version__
 from ailab.automations import Ticket, TriageDecision, TriageWorkflow
 from ailab.llm import LLM, LLMRefusal
 from ailab.orchestration import GraphRun
-from ailab.rag import Chunk, Embedder, HashingEmbedder, HeuristicCondenser, LLMCondenser, RAGPipeline, Turn
+from ailab.rag import (
+    Chunk,
+    Embedder,
+    HashingEmbedder,
+    HeuristicCondenser,
+    LLMCondenser,
+    RAGPipeline,
+    Turn,
+    persistence,
+)
 
 from .offline import OfflineLLM
 
@@ -97,6 +106,7 @@ class Settings(BaseModel):
     api_key: str | None = None
     embedder: str = "hashing"
     seed_dir: str | None = None
+    data_dir: str | None = None
     chunk_size: int = 600
     overlap: int = 80
     top_k: int = 4
@@ -108,6 +118,7 @@ class Settings(BaseModel):
             api_key=os.environ.get("AILAB_API_KEY") or None,
             embedder=os.environ.get("AILAB_EMBEDDER", "hashing"),
             seed_dir=os.environ.get("AILAB_SEED_DIR") or None,
+            data_dir=os.environ.get("AILAB_DATA_DIR") or None,
         )
 
 
@@ -229,8 +240,26 @@ def create_app(
     # Endpoints are sync and run in a thread pool; one lock keeps index updates and
     # reads from interleaving (NumPy arrays and dicts are replaced during writes).
     lock = threading.RLock()
-    if settings.seed_dir:
+
+    # Startup: saved data wins; the seed folder is only used the very first time, so
+    # documents deleted through the API don't come back on the next restart.
+    origin = "empty"
+    if settings.data_dir:
+        loaded = persistence.load(rag, settings.data_dir)  # raises rather than start empty on bad data
+        if loaded:
+            origin = loaded
+            if loaded == "rebuilt":  # embedder/chunking changed: cache the rebuilt index
+                persistence.save(rag, settings.data_dir)
+    if origin == "empty" and settings.seed_dir:
         rag.ingest_dir(Path(settings.seed_dir))
+        origin = "seed"
+        if settings.data_dir:
+            persistence.save(rag, settings.data_dir)
+
+    def persist() -> None:
+        """Called after every change, under the lock."""
+        if settings.data_dir:
+            persistence.save(rag, settings.data_dir)
 
     app = FastAPI(
         title="agentic-ai-lab API",
@@ -270,13 +299,15 @@ def create_app(
             "llm": model_name,
             "documents": docs,
             "chunks": chunks,
+            "storage": {"persistent": bool(settings.data_dir), "loaded_from": origin},
         }
 
     @app.post("/documents", response_model=DocumentOut, status_code=201, dependencies=auth)
     def add_document(doc: DocumentIn) -> DocumentOut:
         with lock:
-            replaced = rag.retriever.delete_doc(doc.doc_id)  # re-posting a doc replaces it
+            replaced = rag.delete_doc(doc.doc_id)  # re-posting a doc replaces it
             n = rag.ingest_text(doc.text, doc_id=doc.doc_id, **doc.metadata)
+            persist()
         return DocumentOut(doc_id=doc.doc_id, chunks=n, replaced=bool(replaced))
 
     @app.get("/documents", dependencies=auth)
@@ -287,8 +318,9 @@ def create_app(
     @app.delete("/documents/{doc_id}", status_code=204, dependencies=auth)
     def delete_document(doc_id: str) -> None:
         with lock:
-            if not rag.retriever.delete_doc(doc_id):
+            if not rag.delete_doc(doc_id):
                 raise HTTPException(status_code=404, detail=f"no document '{doc_id}'")
+            persist()
 
     @app.post("/search", response_model=list[Hit], dependencies=auth)
     def search(body: SearchIn) -> list[Hit]:
