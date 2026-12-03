@@ -1,0 +1,30 @@
+{"first": "How do refunds work?", "followup": "How long does the money take to come back?", "standalone": "How long does a refund take to reach my card?", "relevant": ["refunds"], "tag": "follow-up"}
+{"first": "Do you have a mobile app?", "followup": "Does it work offline?", "standalone": "Does the mobile app work offline?", "relevant": ["mobile-app"], "tag": "follow-up"}
+{"first": "How do I set up single sign-on?", "followup": "Which identity providers does it support?", "standalone": "Which identity providers does single sign-on support?", "relevant": ["sso"], "tag": "follow-up"}
+{"first": "What are the API rate limits?", "followup": "What happens if I go over them?", "standalone": "What happens if I exceed the API rate limit?", "relevant": ["api-rate-limits"], "tag": "follow-up"}
+{"first": "How do webhooks work?", "followup": "How do I verify they really came from you?", "standalone": "How do I verify a webhook signature?", "relevant": ["webhooks"], "tag": "follow-up"}
+{"first": "Can I export my data?", "followup": "How long is the download link valid?", "standalone": "How long is the data export download link valid?", "relevant": ["data-export"], "tag": "follow-up"}
+{"first": "What happens to deleted projects?", "followup": "Can an admin restore them?", "standalone": "Can an admin restore deleted projects?", "relevant": ["data-retention"], "tag": "follow-up"}
+{"first": "Do you integrate with Slack?", "followup": "What about GitHub?", "standalone": "Do you integrate with GitHub?", "relevant": ["integrations"], "tag": "follow-up"}
+{"first": "Where is your status page?", "followup": "Can I get SMS alerts from it?", "standalone": "Can I get SMS alerts from the status page?", "relevant": ["status-incidents"], "tag": "follow-up"}
+{"first": "How do API tokens work?", "followup": "What happens to the old one when I rotate it?", "standalone": "What happens to the old API token when I rotate it?", "relevant": ["api-tokens"], "tag": "follow-up"}
+{"first": "Do you support two-factor authentication?", "followup": "What if I lose my phone?", "standalone": "How do I sign in with two-factor authentication if I lose my phone?", "relevant": ["two-factor"], "tag": "follow-up"}
+{"first": "Is there a discount for annual billing?", "followup": "Can nonprofits combine it with their discount?", "standalone": "Can the nonprofit discount be combined with the annual billing discount?", "relevant": ["education-discount"], "tag": "follow-up"}
+{"first": "What does the Pro plan cost?", "followup": "And Enterprise?", "standalone": "What does the Enterprise plan include and cost?", "relevant": ["plans"], "tag": "follow-up"}
+{"first": "Can I import from Trello?", "followup": "Are attachments included?", "standalone": "Are attachments included when importing from Trello?", "relevant": ["data-import"], "tag": "follow-up"}
+{"first": "When is scheduled maintenance?", "followup": "Does it count against the SLA?", "standalone": "Does scheduled maintenance count against the SLA?", "relevant": ["maintenance-windows"], "tag": "follow-up"}
+{"first": "What are the storage limits?", "followup": "What happens when we hit it?", "standalone": "What happens when a workspace reaches its storage limit?", "relevant": ["storage-limits"], "tag": "follow-up"}
+{"first": "How do guests work?", "followup": "How many can I invite?", "standalone": "How many guests can I invite?", "relevant": ["guest-access"], "tag": "follow-up"}
+{"first": "How do I transfer workspace ownership?", "followup": "Does billing move too?", "standalone": "Do billing details move when workspace ownership is transferred?", "relevant": ["workspace-transfer"], "tag": "follow-up"}
+{"first": "Do you offer SCIM provisioning?", "followup": "Which identity providers work with it?", "standalone": "Which identity providers work with SCIM provisioning?", "relevant": ["scim-provisioning"], "tag": "follow-up"}
+{"first": "Can I store data in the EU?", "followup": "Can I move an existing workspace there?", "standalone": "Can I move an existing workspace to the EU data region?", "relevant": ["data-residency"], "tag": "follow-up"}
+{"first": "How do recurring tasks work?", "followup": "Are subtasks copied too?", "standalone": "Are subtasks copied to each recurring task?", "relevant": ["recurring-tasks"], "tag": "follow-up"}
+{"first": "What do automation rules do?", "followup": "How many runs do I get on Pro?", "standalone": "How many automation rule runs do I get on the Pro plan?", "relevant": ["automations"], "tag": "follow-up"}
+{"first": "Do you have a desktop app?", "followup": "Does it work without internet?", "standalone": "Does the desktop app work without an internet connection?", "relevant": ["desktop-app"], "tag": "follow-up"}
+{"first": "How long do sessions last?", "followup": "Can admins shorten that?", "standalone": "Can admins shorten the session timeout?", "relevant": ["session-timeout"], "tag": "follow-up"}
+{"first": "How do refunds work?", "followup": "How do I enable SAML single sign-on?", "standalone": "How do I enable SAML single sign-on?", "relevant": ["sso"], "tag": "topic-switch"}
+{"first": "Do you have a mobile app?", "followup": "What payment methods do you accept?", "standalone": "What payment methods do you accept?", "relevant": ["payment-methods"], "tag": "topic-switch"}
+{"first": "What are the API rate limits?", "followup": "How do I import tasks from Jira?", "standalone": "How do I import tasks from Jira?", "relevant": ["data-import"], "tag": "topic-switch"}
+{"first": "Is there a status page?", "followup": "How do I reset my password?", "standalone": "How do I reset my password?", "relevant": ["password-reset"], "tag": "topic-switch"}
+{"first": "How do guests work?", "followup": "Can I get a nonprofit discount?", "standalone": "Can I get a nonprofit discount?", "relevant": ["education-discount"], "tag": "topic-switch"}
+{"first": "Do you integrate with Slack?", "followup": "How long are deleted projects kept?", "standalone": "How long are deleted projects kept?", "relevant": ["data-retention"], "tag": "topic-switch"}

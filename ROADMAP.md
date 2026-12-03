@@ -8,6 +8,7 @@
 - [x] FastAPI service: ingest, search, cited Q&A, triage with human review, auth, offline mode, Docker + CI smoke test
 - [x] Streaming answers over server-sent events, with refusal/fallback handling and disconnect cleanup
 - [x] Web UI (no build step): streaming chat with citations, search, documents, triage review; browser tests in CI
+- [x] Conversations: follow-up rewriting (LLM or heuristic), history in the prompt, stateless API, follow-up eval
 - [x] RAG pipeline: chunking, hashing embeddings, BM25, hybrid retrieval with RRF, cited answers
 - [x] Neural embeddings (sentence-transformers) and a retrieval eval (hit@k, recall@k, MRR, nDCG)
 - [x] Cross-encoder and LLM rerankers, measured with the eval
@@ -42,5 +43,5 @@
 
 ### Full-stack
 - [ ] Persistent storage for the API's index (save/load on startup and shutdown)
-- [ ] Conversation history and follow-up questions in the UI
+- [ ] Evaluate `LLMCondenser` (Claude) on the follow-up set, and add longer topic switches to it
 - [ ] Docker Compose deployment, tracing with OpenTelemetry

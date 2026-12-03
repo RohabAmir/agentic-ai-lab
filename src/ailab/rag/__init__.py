@@ -1,4 +1,5 @@
 from .chunking import Chunk, chunk_text
+from .conversation import Condenser, HeuristicCondenser, LLMCondenser, Turn, looks_like_follow_up
 from .embeddings import Embedder, HashingEmbedder, SentenceTransformerEmbedder
 from .evaluation import (
     EvalExample,
@@ -24,12 +25,15 @@ __all__ = [
     "BM25",
     "Answer",
     "Chunk",
+    "Condenser",
     "CrossEncoderReranker",
     "Embedder",
     "HashingEmbedder",
+    "HeuristicCondenser",
     "EvalExample",
     "EvalReport",
     "HybridRetriever",
+    "LLMCondenser",
     "LLMReranker",
     "LLMRouter",
     "RAGPipeline",
@@ -39,6 +43,7 @@ __all__ = [
     "Router",
     "SentenceTransformerEmbedder",
     "ThresholdRouter",
+    "Turn",
     "blend_scores",
     "bootstrap_ci",
     "chunk_text",
@@ -46,6 +51,7 @@ __all__ = [
     "evaluate_retrieval",
     "lexical_strength",
     "load_eval_set",
+    "looks_like_follow_up",
     "paired_bootstrap",
     "reciprocal_rank_fusion",
 ]

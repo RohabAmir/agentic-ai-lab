@@ -37,31 +37,45 @@
   <main>
     <!-- Ask ------------------------------------------------------------------------ -->
     <section role="tabpanel" id="panel-ask" aria-labelledby="tab-ask">
+      <ol id="thread" class="thread" aria-label="Conversation" aria-live="polite"></ol>
+
       <form id="ask-form" class="card">
-        <label for="question">Ask the knowledge base</label>
+        <label for="question" id="question-label">Ask the knowledge base</label>
         <div class="row">
           <input id="question" name="question" required maxlength="2000"
                  placeholder="How long do I have to request a refund?">
           <button type="submit" id="ask-btn">Ask</button>
           <button type="button" id="stop-btn" class="secondary" hidden>Stop</button>
         </div>
-        <div class="examples" aria-label="Example questions">
-          <button type="button" class="chip">Can I keep working on a plane with no internet?</button>
+        <div class="examples" id="examples" aria-label="Example questions">
+          <button type="button" class="chip">Do you have a mobile app?</button>
           <button type="button" class="chip">Do you refund us when the service is down?</button>
           <button type="button" class="chip">Let employees log in with our company Okta accounts</button>
         </div>
+        <div class="row end" id="thread-tools" hidden>
+          <span class="muted small">Follow-up questions use the conversation so far.</span>
+          <button type="button" id="new-chat-btn" class="secondary">New conversation</button>
+        </div>
       </form>
 
-      <article id="answer-card" class="card" hidden>
-        <div class="answer-head">
-          <h2>Answer</h2>
-          <span id="grounded" class="badge" hidden></span>
-        </div>
-        <p id="notice" class="notice" hidden></p>
-        <div id="answer" class="answer" aria-live="polite"></div>
-        <h3 id="sources-title" hidden>Sources</h3>
-        <ol id="sources" class="sources"></ol>
-      </article>
+      <template id="turn-template">
+        <li class="turn">
+          <p class="q"></p>
+          <article class="card a">
+            <div class="answer-head">
+              <h2>Answer</h2>
+              <span class="badge grounded" hidden></span>
+            </div>
+            <p class="rewrite muted small" hidden></p>
+            <p class="notice" hidden></p>
+            <div class="answer"></div>
+            <details class="sources-box" hidden>
+              <summary>Sources</summary>
+              <ol class="sources"></ol>
+            </details>
+          </article>
+        </li>
+      </template>
     </section>
 
     <!-- Search --------------------------------------------------------------------- -->

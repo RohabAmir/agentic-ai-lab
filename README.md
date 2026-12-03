@@ -127,6 +127,48 @@ highlighting, an HTML-injection probe, the triage review flow and phone width. T
 CI and skip locally unless Playwright is installed
 (`pip install playwright && playwright install chromium`).
 
+### Conversations and follow-up questions
+
+Ask tab answers are a conversation: a follow-up such as "Does it work without internet?" is
+answered in the context of the earlier turns. Two things make that work:
+
+1. **Query rewriting before retrieval.** The follow-up alone can't be searched ("it" is in the
+   previous turn), so a *condenser* turns it into a standalone query: `LLMCondenser` asks Claude
+   to rewrite it; offline, `HeuristicCondenser` prepends the previous question when the new one
+   looks like a follow-up (a pronoun, a leading "and / what about", or very few content words).
+   The UI shows the query it actually searched for.
+2. **History in the prompt.** The answering model sees the last 6 turns, with long answers
+   clipped and old `[n]` citation markers removed so it can't cite a previous turn's sources.
+
+The API is stateless: `POST /ask` and `/ask/stream` take `history` (up to 20 turns) and the
+server stores nothing; responses include `search_query`. Stopped or failed turns are not sent
+back as context.
+
+![A follow-up question rewritten into a standalone search](docs/images/web-ui-conversation.png)
+
+In offline mode the retrieval above is right (the desktop-app page) but the extractive answer
+just quotes that page's first sentence; with Claude the answer is written from the source.
+
+`python examples/eval_followups.py` measures retrieval for the second question of 30
+two-turn conversations: 24 follow-ups and 6 topic switches, each with a hand-written
+standalone rewrite as an upper bound (MRR@3):
+
+| strategy | hashing hybrid (API default) | MiniLM dense |
+|---|---|---|
+| raw follow-up, no context | 0.62 | 0.72 |
+| always prepend the previous question | 0.95 | 0.98 |
+| `HeuristicCondenser` | 0.92 | 0.97 |
+| hand-written standalone question | 0.94 | 1.00 |
+
+Using the conversation is what matters: +0.25 to +0.30 MRR over the raw follow-up (P = 1.00).
+The heuristic's attempt to spot topic switches did not work: it flagged all 6 switches as
+follow-ups, because short standalone questions ("How do I reset my password?") look like
+follow-ups, so it behaved like "always prepend" and missed one real follow-up as well. This set
+cannot tell the two apart, since every topic switch in it is short. On MiniLM, prepending cost
+the topic switches 1.00 → 0.92, which is the gap a model-based rewrite should close; that path
+is tested but not yet evaluated (it needs an API key). Searching with both the raw and the
+merged query and fusing the rankings was worse (0.67 / 0.78), so it is not used.
+
 ### Streaming answers
 
 `POST /ask/stream` returns `text/event-stream`. Each event's `data` is JSON:

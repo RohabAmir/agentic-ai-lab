@@ -110,25 +110,48 @@ async function refreshStatus() {
   }
 }
 
-// --- ask (streaming) ---------------------------------------------------------------
+// --- ask: a conversation thread with streaming answers ---------------------------------
+// The server keeps no conversation state: each request carries the recent turns.
+const MAX_HISTORY = 6;
 let controller = null;
+let history = []; // completed turns: { question, answer }
 
-function renderSources(sources) {
-  const list = $("#sources");
-  list.replaceChildren(
-    ...sources.map((s) =>
-      el("li", { id: `source-${s.n}` },
+function newTurn(question) {
+  const node = $("#turn-template").content.firstElementChild.cloneNode(true);
+  node.querySelector(".q").textContent = question;
+  // Collapse the sources of earlier turns so the thread stays readable.
+  for (const box of document.querySelectorAll("#thread .sources-box")) box.open = false;
+  $("#thread").append(node);
+  return {
+    root: node,
+    answer: node.querySelector(".answer"),
+    badge: node.querySelector(".grounded"),
+    notice: node.querySelector(".notice"),
+    rewrite: node.querySelector(".rewrite"),
+    sources: node.querySelector(".sources"),
+    sourcesBox: node.querySelector(".sources-box"),
+  };
+}
+
+function renderSources(turn, sources) {
+  turn.sources.replaceChildren(
+    ...sources.map((s) => {
+      const li = el("li", {},
         el("div", { className: "source-head" },
           el("strong", { textContent: `[${s.n}]` }),
           el("span", { textContent: s.doc_id })),
-        el("p", { className: "source-text", textContent: s.text }))),
+        el("p", { className: "source-text", textContent: s.text }));
+      li.dataset.n = String(s.n); // dataset is read-only: Object.assign can't set it
+      return li;
+    }),
   );
-  $("#sources-title").hidden = sources.length === 0;
+  turn.sourcesBox.hidden = sources.length === 0;
+  turn.sourcesBox.open = true;
 }
 
-// Replace "[n]" markers in the final answer with buttons that highlight source n.
-function renderCitations(text, sourceCount) {
-  const out = $("#answer");
+// Replace "[n]" markers in the final answer with buttons that highlight source n of this turn.
+function renderCitations(turn, text, sourceCount) {
+  const out = turn.answer;
   out.replaceChildren();
   let last = 0;
   for (const m of text.matchAll(/\[(\d+)\]/g)) {
@@ -137,7 +160,7 @@ function renderCitations(text, sourceCount) {
     if (n >= 1 && n <= sourceCount) {
       const btn = el("button", { type: "button", className: "cite", textContent: String(n) });
       btn.setAttribute("aria-label", `Show source ${n}`);
-      btn.addEventListener("click", () => highlightSource(n));
+      btn.addEventListener("click", () => highlightSource(turn, n));
       out.append(btn);
     } else {
       out.append(m[0]); // a citation to a source that doesn't exist stays visible as text
@@ -147,90 +170,108 @@ function renderCitations(text, sourceCount) {
   out.append(text.slice(last));
 }
 
-function highlightSource(n) {
-  for (const li of $("#sources").children) li.classList.toggle("highlight", li.id === `source-${n}`);
-  document.getElementById(`source-${n}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+function highlightSource(turn, n) {
+  turn.sourcesBox.open = true;
+  for (const li of turn.sources.children) li.classList.toggle("highlight", li.dataset.n === String(n));
+  turn.sources.querySelector(`[data-n="${n}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-function setGrounded(grounded) {
-  const badge = $("#grounded");
-  badge.hidden = false;
-  badge.className = `badge ${grounded ? "ok" : "warn"}`;
+function setGrounded(turn, grounded) {
   // "grounded" means every citation points at a retrieved source - not that the answer is
   // correct - so the label says exactly that.
-  badge.textContent = grounded ? "Cites retrieved sources" : "No valid citations";
-  badge.title = "Checks that the answer cites real retrieved sources; it does not verify the answer itself.";
+  turn.badge.hidden = false;
+  turn.badge.classList.add(grounded ? "ok" : "warn");
+  turn.badge.textContent = grounded ? "Cites retrieved sources" : "No valid citations";
+  turn.badge.title = "Checks that the answer cites real retrieved sources; it does not verify the answer itself.";
 }
 
-function setNotice(text, isError = false) {
-  const n = $("#notice");
-  n.hidden = !text;
-  n.textContent = text || "";
-  n.classList.toggle("error", isError);
+function setNotice(turn, text, isError = false) {
+  turn.notice.hidden = !text;
+  turn.notice.textContent = text || "";
+  turn.notice.classList.toggle("error", isError);
 }
 
-function setAsking(asking) {
+function setAsking(asking, turn) {
   $("#ask-btn").disabled = asking;
   $("#stop-btn").hidden = !asking;
-  $("#answer").classList.toggle("streaming", asking);
+  turn?.answer.classList.toggle("streaming", asking);
+}
+
+function updateThreadChrome() {
+  const started = $("#thread").children.length > 0;
+  $("#examples").hidden = started;
+  $("#thread-tools").hidden = !started;
+  $("#question-label").textContent = started ? "Ask a follow-up" : "Ask the knowledge base";
+  $("#question").placeholder = started ? "e.g. Does it work offline?" : "How long do I have to request a refund?";
 }
 
 async function ask(question) {
   controller?.abort();
   controller = new AbortController();
-  const answer = $("#answer");
-  $("#answer-card").hidden = false;
-  $("#grounded").hidden = true;
-  answer.className = "answer";
-  answer.textContent = "";
-  setNotice("");
-  renderSources([]);
-  setAsking(true);
+  const turn = newTurn(question);
+  updateThreadChrome();
+  turn.root.scrollIntoView({ behavior: "smooth", block: "start" });
+  setAsking(true, turn);
   let sourceCount = 0;
+  let finalAnswer = null;
   try {
     const res = await fetch("/ask/stream", {
       method: "POST",
       headers: headers({ accept: "text/event-stream" }),
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, history: history.slice(-MAX_HISTORY) }),
       signal: controller.signal,
     });
     if (!res.ok) throw new Error(await errorText(res));
     for await (const { event, data } of readSSE(res)) {
       if (event === "sources") {
         sourceCount = data.sources.length;
-        renderSources(data.sources);
+        renderSources(turn, data.sources);
+        if (data.search_query && data.search_query !== question) {
+          turn.rewrite.hidden = false;
+          turn.rewrite.textContent = `Searched for: "${data.search_query}"`;
+        }
       } else if (event === "token") {
-        answer.append(data.text);
+        turn.answer.append(data.text);
       } else if (event === "fallback") {
-        setNotice(`The first model declined part of this answer; ${data.model || "a fallback model"} continued it.`);
+        setNotice(turn, `The first model declined part of this answer; ${data.model || "a fallback model"} continued it.`);
       } else if (event === "done") {
-        renderCitations(data.answer, sourceCount);
-        setGrounded(data.grounded);
+        finalAnswer = data.answer;
+        renderCitations(turn, data.answer, sourceCount);
+        setGrounded(turn, data.grounded);
       } else if (event === "error") {
-        if (data.discard_partial) answer.classList.add("discarded");
-        setNotice(data.detail, true);
+        if (data.discard_partial) turn.answer.classList.add("discarded");
+        setNotice(turn, data.detail, true);
       }
     }
   } catch (err) {
-    if (err.name === "AbortError") setNotice("Stopped.");
-    else setNotice(err.message, true);
+    if (err.name === "AbortError") setNotice(turn, "Stopped.");
+    else setNotice(turn, err.message, true);
   } finally {
-    setAsking(false);
+    setAsking(false, turn);
     controller = null;
   }
+  // Only completed answers become context; stopped or failed turns stay visible but aren't sent.
+  if (finalAnswer !== null) history.push({ question, answer: finalAnswer });
+  else turn.root.classList.add("incomplete");
 }
 
 $("#ask-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const q = $("#question").value.trim();
-  if (q) ask(q);
+  if (!q) return;
+  $("#question").value = "";
+  ask(q);
 });
 $("#stop-btn").addEventListener("click", () => controller?.abort());
+$("#new-chat-btn").addEventListener("click", () => {
+  controller?.abort();
+  history = [];
+  $("#thread").replaceChildren();
+  updateThreadChrome();
+  $("#question").focus();
+});
 for (const chip of document.querySelectorAll(".chip")) {
-  chip.addEventListener("click", () => {
-    $("#question").value = chip.textContent;
-    ask(chip.textContent);
-  });
+  chip.addEventListener("click", () => ask(chip.textContent));
 }
 
 // --- search ------------------------------------------------------------------------

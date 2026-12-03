@@ -159,3 +159,21 @@ button:disabled { opacity: 0.55; cursor: progress; }
   padding: 10px 14px; box-shadow: var(--shadow);
 }
 .toast.ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
+
+/* conversation thread ----------------------------------------------------------- */
+.small { font-size: 0.85rem; }
+.thread { list-style: none; padding: 0; margin: 0; }
+.turn { margin-top: 20px; }
+.turn .q {
+  margin: 0 0 0 auto; width: fit-content; max-width: 85%; background: var(--accent-soft); color: var(--text);
+  padding: 8px 14px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.turn .a { margin-top: 8px; }
+.turn.incomplete .a { opacity: 0.75; }
+.rewrite { margin: 6px 0 0; font-style: italic; }
+.sources-box { margin-top: 14px; }
+.sources-box summary {
+  cursor: pointer; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+}
+#thread-tools { margin-top: 10px; }
+#thread-tools span { margin-right: auto; }

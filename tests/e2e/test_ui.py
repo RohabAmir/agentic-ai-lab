@@ -84,27 +84,66 @@ def page(browser, server):
     page.close()
 
 
-def test_streams_answer_with_clickable_citations(page):
-    page.fill("#question", "How long do I have to request a refund?")
+LAST = "#thread .turn:last-child"
+
+
+def ask(page, question):
+    page.fill("#question", question)
     page.click("#ask-btn")
-    page.wait_for_function("document.querySelector('#answer').textContent.length > 0")
-    first = len(page.text_content("#answer"))
-    assert "streaming" in page.get_attribute("#answer", "class")
-    page.wait_for_selector("#grounded:not([hidden])")
-    assert len(page.text_content("#answer")) > first
-    assert page.text_content("#grounded") == "Cites retrieved sources"
-    assert page.locator("#sources li").count() == 4
-    page.click(".cite")
-    assert page.locator("#source-1.highlight").count() == 1
+
+
+def wait_done(page):
+    page.wait_for_selector(f"{LAST} .grounded:not([hidden])")
+
+
+def test_streams_answer_with_clickable_citations(page):
+    ask(page, "How long do I have to request a refund?")
+    page.wait_for_function(f"document.querySelector('{LAST} .answer').textContent.length > 0")
+    first = len(page.text_content(f"{LAST} .answer"))
+    assert "streaming" in page.get_attribute(f"{LAST} .answer", "class")
+    wait_done(page)
+    assert len(page.text_content(f"{LAST} .answer")) > first
+    assert page.text_content(f"{LAST} .grounded") == "Cites retrieved sources"
+    assert page.locator(f"{LAST} .sources li").count() == 4
+    page.click(f"{LAST} .cite")
+    assert page.locator(f'{LAST} .sources li.highlight[data-n="1"]').count() == 1
     assert page.is_hidden("#stop-btn")
+    assert page.input_value("#question") == ""  # cleared for the follow-up
 
 
-def test_stop_button_cancels_the_stream(page):
+def test_follow_up_is_rewritten_and_finds_the_right_page(page):
+    ask(page, "Do you have a desktop app?")
+    wait_done(page)
+    assert page.text_content("#question-label") == "Ask a follow-up"
+    with page.expect_request("**/ask/stream") as request:
+        ask(page, "Does it work without internet?")
+    history = request.value.post_data_json["history"]
+    assert [t["question"] for t in history] == ["Do you have a desktop app?"]
+    wait_done(page)
+    assert page.locator("#thread .turn").count() == 2
+    assert "Searched for" in page.text_content(f"{LAST} .rewrite")
+    assert page.text_content(f'{LAST} .sources li[data-n="1"] .source-head span') == "desktop-app"
+    # Earlier turns keep their own answers, with their sources collapsed.
+    assert page.get_attribute("#thread .turn:first-child .sources-box", "open") is None
+
+
+def test_stopped_turn_is_not_sent_as_history_and_new_conversation_resets(page):
     page.click(".chip >> nth=0")
-    page.wait_for_function("document.querySelector('#answer').textContent.length > 0")
+    page.wait_for_function(f"document.querySelector('{LAST} .answer').textContent.length > 0")
     page.click("#stop-btn")
-    page.wait_for_selector("#notice:not([hidden])")
-    assert page.text_content("#notice") == "Stopped."
+    page.wait_for_selector(f"{LAST} .notice:not([hidden])")
+    assert page.text_content(f"{LAST} .notice") == "Stopped."
+    with page.expect_request("**/ask/stream") as request:
+        ask(page, "What payment methods do you accept?")
+    assert request.value.post_data_json["history"] == []
+    wait_done(page)
+    page.click("#new-chat-btn")
+    assert page.locator("#thread .turn").count() == 0
+    assert page.is_visible("#examples")
+    with page.expect_request("**/ask/stream") as request:
+        ask(page, "How do refunds work?")
+    assert request.value.post_data_json["history"] == []
+    wait_done(page)
 
 
 def test_document_text_is_never_rendered_as_html(page):

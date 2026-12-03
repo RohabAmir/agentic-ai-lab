@@ -37,7 +37,7 @@ from ailab import __version__
 from ailab.automations import Ticket, TriageDecision, TriageWorkflow
 from ailab.llm import LLM, LLMRefusal
 from ailab.orchestration import GraphRun
-from ailab.rag import Chunk, Embedder, HashingEmbedder, RAGPipeline
+from ailab.rag import Chunk, Embedder, HashingEmbedder, HeuristicCondenser, LLMCondenser, RAGPipeline, Turn
 
 from .offline import OfflineLLM
 
@@ -153,8 +153,21 @@ class Hit(BaseModel):
     text: str
 
 
+class TurnIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(default="", max_length=20_000)
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+    history: list[TurnIn] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Earlier turns, oldest first. The server keeps no conversation state.",
+    )
+
+    def turns(self) -> list[Turn]:
+        return [Turn(t.question, t.answer) for t in self.history]
 
 
 class Source(BaseModel):
@@ -170,6 +183,9 @@ class AskOut(BaseModel):
     cited: list[int]
     sources: list[Source]
     model: str
+    search_query: str = Field(
+        description="What was retrieved with: the question, or a standalone rewrite of a follow-up."
+    )
 
 
 class TicketIn(BaseModel):
@@ -205,6 +221,8 @@ def create_app(
         chunk_size=settings.chunk_size,
         overlap=settings.overlap,
         top_k=settings.top_k,
+        # Offline mode has no model to rewrite follow-ups, so it uses the heuristic.
+        condenser=HeuristicCondenser() if isinstance(llm, OfflineLLM) else LLMCondenser(llm),
     )
     triage = TriageWorkflow(llm, rag)
     runs: OrderedDict[str, GraphRun] = OrderedDict()
@@ -296,15 +314,18 @@ def create_app(
 
     @app.post("/ask", response_model=AskOut, dependencies=auth)
     def ask(body: AskIn) -> AskOut:
-        with lock:  # hold the index lock for retrieval only, not for the LLM call
-            chunks = rag.retrieve(body.question)
-        answer = rag.answer(body.question, chunks)
+        history = body.turns()
+        query = rag.search_query(body.question, history)  # may call the model: outside the lock
+        with lock:  # hold the index lock for retrieval only, not for the LLM calls
+            chunks = rag.retrieve(query)
+        answer = rag.answer(body.question, chunks, history)
         return AskOut(
             answer=answer.text,
             grounded=answer.grounded,
             cited=answer.cited,
             sources=sources_of(answer.sources),
             model=model_name,
+            search_query=query,
         )
 
     @app.post("/ask/stream", dependencies=auth, response_class=StreamingResponse)
@@ -312,15 +333,22 @@ def create_app(
         """Server-sent events: ``sources``, then ``token``s (and ``fallback`` if another model
         took over mid-answer), then ``done`` with citations - or ``error``. On an ``error``
         with ``discard_partial: true`` the client must drop the tokens it already showed."""
+        history = body.turns()
+        query = rag.search_query(body.question, history)
         with lock:
-            chunks = rag.retrieve(body.question)
+            chunks = rag.retrieve(query)
 
         def events() -> Iterator[str]:
             yield sse(
-                "sources", {"model": model_name, "sources": [s.model_dump() for s in sources_of(chunks)]}
+                "sources",
+                {
+                    "model": model_name,
+                    "search_query": query,
+                    "sources": [s.model_dump() for s in sources_of(chunks)],
+                },
             )
             try:
-                for event in rag.stream_answer(body.question, chunks):
+                for event in rag.stream_answer(body.question, chunks, history):
                     if event.type == "text":
                         yield sse("token", {"text": event.data})
                     elif event.type == "fallback":

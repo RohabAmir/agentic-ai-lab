@@ -4,6 +4,35 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-03 - Conversations and follow-up questions
+
+**Built**
+- `Turn`, `HeuristicCondenser`, `LLMCondenser` and `history_messages`; `RAGPipeline` takes a
+  history, rewrites follow-ups before retrieval and passes earlier turns to the model.
+- A stateless API (`history` in the request, `search_query` in the response) and a
+  conversation thread in the UI with "Searched for: …" and New conversation.
+- A 30-conversation follow-up eval with topic switches and hand-written rewrites.
+
+**Learned**
+- In conversational RAG the retrieval query and the question are different things. Searching
+  with the raw follow-up scored 0.62-0.72 MRR; any use of the previous turn lifted it to
+  0.92-0.98.
+- My topic-switch detection was a negative result: it flagged 6 of 6 switches as follow-ups.
+  Short standalone questions look exactly like follow-ups to a word-count rule. I left the
+  eval set as it was rather than add long switches afterwards to make the heuristic look
+  better, and wrote down the gap instead.
+- Multi-query fusion (raw + merged query) sounded robust but scored lower (0.67 / 0.78): the
+  raw follow-up's ranking is mostly noise, and RRF gives it equal weight.
+- Old answers carry `[n]` markers that refer to their own sources. Leaving them in the
+  history invites the model to cite the wrong source list, so they are stripped.
+- Only completed answers become context: a stopped or failed turn would otherwise feed a
+  half-answer back into the next prompt. A browser test checks the request body for this.
+
+**Next**
+- Evaluate the Claude condenser; persist the API's index across restarts.
+
+---
+
 ## 2026-12-03 - Web UI
 
 **Built**
