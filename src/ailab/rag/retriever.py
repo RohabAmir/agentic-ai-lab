@@ -44,6 +44,8 @@ class BM25:
     def remove(self, ids: Sequence[str]) -> int:
         """Drop documents and their document-frequency counts. Returns how many were removed."""
         drop = set(ids)
+        if not drop:
+            return 0
         keep = [i for i, id_ in enumerate(self.ids) if id_ not in drop]
         removed = len(self.ids) - len(keep)
         for i, id_ in enumerate(self.ids):
@@ -114,6 +116,7 @@ class HybridRetriever:
         self.store = store or VectorStore(embedder.dim)
         self.bm25 = BM25()
         self.chunks: dict[str, Chunk] = {}
+        self._doc_chunks: dict[str, list[str]] = {}  # doc_id -> chunk ids, so deletes don't scan
 
     def add(self, chunks: Sequence[Chunk]) -> None:
         chunks = [c for c in chunks if c.id not in self.chunks]
@@ -123,10 +126,12 @@ class HybridRetriever:
         self.store.upsert([c.id for c in chunks], vectors, [c.metadata for c in chunks])
         self.bm25.add([c.id for c in chunks], [c.text for c in chunks])
         self.chunks.update({c.id: c for c in chunks})
+        for c in chunks:
+            self._doc_chunks.setdefault(c.metadata.get("doc_id", c.id), []).append(c.id)
 
     def delete_doc(self, doc_id: str) -> int:
         """Remove every chunk of ``doc_id`` from the vector store, BM25 and chunk map."""
-        ids = [cid for cid, c in self.chunks.items() if c.metadata.get("doc_id") == doc_id]
+        ids = self._doc_chunks.pop(doc_id, [])
         self.store.delete(ids)
         self.bm25.remove(ids)
         for cid in ids:
@@ -134,7 +139,13 @@ class HybridRetriever:
         return len(ids)
 
     def doc_ids(self) -> list[str]:
-        return sorted({c.metadata.get("doc_id", c.id) for c in self.chunks.values()})
+        return sorted(self._doc_chunks)
+
+    def reindex_docs(self) -> None:
+        """Rebuild the doc -> chunks map after ``chunks`` was replaced wholesale (on load)."""
+        self._doc_chunks = {}
+        for c in self.chunks.values():
+            self._doc_chunks.setdefault(c.metadata.get("doc_id", c.id), []).append(c.id)
 
     def retrieve(self, query: str, k: int = 4, candidates: int = 20, where=None) -> list[Chunk]:
         return [c for c, _ in self.retrieve_scored(query, k, candidates, where)]

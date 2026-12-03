@@ -63,3 +63,20 @@ def test_ivf_recall_against_exact_search():
         total += 10
     assert hits / total > 0.9
     assert ivf.scanned_fraction() <= 0.5  # worst case: the 2 largest of 8 lists
+
+
+def test_one_at_a_time_inserts_grow_capacity_geometrically():
+    """Regression: inserts used np.vstack, copying every vector on each add (O(n) per add)."""
+    store = VectorStore(dim=4)
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(100, 4)).astype(np.float32)
+    capacities = set()
+    for i, vec in enumerate(data):
+        store.upsert([str(i)], vec)
+        capacities.add(len(store._buf))
+    assert len(store) == 100 and len(store._vectors) == 100
+    assert len(capacities) <= 4  # 16 -> 32 -> 64 -> 128, not one reallocation per insert
+    assert store.search(data[42], k=1)[0].id == "42"
+    store.delete(["42"])
+    store.upsert(["new"], data[42])
+    assert store.search(data[42], k=1)[0].id == "new" and len(store) == 100

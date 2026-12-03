@@ -20,8 +20,17 @@ Two ideas:
   written does ``CURRENT`` switch to it, via an atomic rename. A crash mid-save leaves the
   previous snapshot live. Old snapshots are then removed.
 
-A whole snapshot is rewritten on every save, which is fine for thousands of documents. A
-large corpus would want an append-only log instead.
+``DurableStore`` adds a write-ahead *change log* on top, so a change costs one appended line
+instead of a whole snapshot::
+
+      snap-<time>-<id>.log.jsonl   one JSON line per change since that snapshot
+
+Every line is ``{"seq", "op", ..., "crc"}``: a CRC32 of the rest of the line. It is written
+and fsync'd *before* the change is applied. On startup the snapshot is loaded and the log
+replayed. A torn last line (a crash mid-append) is dropped, since that change was never
+applied or acknowledged; a bad line anywhere else is corruption and stops the load. When
+the log grows past ``compact_every`` entries a new snapshot is written and its log starts
+empty.
 """
 
 from __future__ import annotations
@@ -31,6 +40,7 @@ import os
 import shutil
 import time
 import uuid
+import zlib
 from pathlib import Path
 from typing import Any, Literal
 
@@ -42,6 +52,16 @@ from .retriever import BM25
 
 FORMAT_VERSION = 1
 CURRENT = "CURRENT"
+
+
+def log_name(snapshot: str) -> str:
+    """Each snapshot has its own change log, so compacting starts a fresh one."""
+    return f"{snapshot}.log.jsonl"
+
+
+def current_snapshot(data_dir: str | Path) -> str | None:
+    pointer = Path(data_dir) / CURRENT
+    return pointer.read_text(encoding="utf-8").strip() if pointer.exists() else None
 
 
 class PersistenceError(RuntimeError):
@@ -94,8 +114,11 @@ def save(rag: RAGPipeline, data_dir: str | Path) -> Path:
     os.replace(pointer, data_dir / CURRENT)  # the commit point
 
     for old in data_dir.glob("snap-*"):
-        if old != snap:
+        if old.is_dir() and old != snap:  # "snap-*" also matches the change-log files
             shutil.rmtree(old, ignore_errors=True)
+    for old in data_dir.glob("*.log.jsonl"):  # change logs of snapshots that are gone
+        if old.name != log_name(snap.name):
+            old.unlink(missing_ok=True)
     return snap
 
 
@@ -145,5 +168,138 @@ def load(rag: RAGPipeline, data_dir: str | Path) -> Literal["snapshot", "rebuilt
     retriever.bm25 = BM25()  # cheap to rebuild from text, so it isn't stored
     retriever.bm25.add([c.id for c in chunks], [c.text for c in chunks])
     retriever.chunks = {c.id: c for c in chunks}
+    retriever.reindex_docs()
     rag.documents = {d["doc_id"]: {"text": d["text"], "metadata": d.get("metadata", {})} for d in documents}
     return "snapshot"
+
+
+# --- write-ahead change log -----------------------------------------------------------
+
+
+def _encode(entry: dict) -> str:
+    body = json.dumps(entry, ensure_ascii=False, sort_keys=True)
+    return json.dumps({**entry, "crc": zlib.crc32(body.encode("utf-8"))}, ensure_ascii=False) + "\n"
+
+
+def _decode(line: str) -> dict | None:
+    """The entry, or None if the line is torn or its checksum doesn't match."""
+    try:
+        entry = json.loads(line)
+        crc = entry.pop("crc")
+    except (ValueError, KeyError, AttributeError):
+        return None
+    body = json.dumps(entry, ensure_ascii=False, sort_keys=True)
+    return entry if zlib.crc32(body.encode("utf-8")) == crc else None
+
+
+class DurableStore:
+    """A pipeline's documents on disk: a snapshot plus an append-only change log.
+
+    Use ``put`` and ``delete`` instead of ``rag.ingest_text`` / ``rag.delete_doc`` so every
+    change is logged before it is applied. Not thread-safe on its own; the API calls it
+    under its index lock."""
+
+    def __init__(self, rag: RAGPipeline, data_dir: str | Path, compact_every: int = 200):
+        if compact_every < 1:
+            raise ValueError("compact_every must be at least 1")
+        self.rag = rag
+        self.data_dir = Path(data_dir)
+        self.compact_every = compact_every
+        self.log_entries = 0  # changes in the current log
+        self.replayed = 0  # changes replayed from the log at open()
+        self._seq = 0
+        self._log = None
+
+    # -- opening ------------------------------------------------------------------
+    def open(self) -> Literal["snapshot", "rebuilt"] | None:
+        """Load the snapshot and replay its log. ``None`` if nothing has been saved yet
+        (call ``checkpoint()`` once the pipeline holds its initial documents)."""
+        origin = load(self.rag, self.data_dir)
+        if origin is None:
+            return None
+        snap = current_snapshot(self.data_dir)
+        self.replayed = self._replay(self.data_dir / log_name(snap))
+        if origin == "rebuilt" or self.replayed >= self.compact_every:
+            self.checkpoint()  # cache the rebuilt index / fold a long log into a snapshot
+        else:
+            self._open_log(snap)
+        return origin
+
+    def _replay(self, path: Path) -> int:
+        if not path.exists():
+            return 0
+        lines = path.read_text(encoding="utf-8").splitlines()
+        applied = 0
+        for i, line in enumerate(lines):
+            entry = _decode(line)
+            if entry is None:
+                if i == len(lines) - 1:
+                    break  # torn final write: never applied or acknowledged, safe to drop
+                raise PersistenceError(f"corrupt change log {path.name}, line {i + 1}")
+            self._apply(entry)
+            self._seq = entry["seq"]
+            applied += 1
+        self.log_entries = applied
+        return applied
+
+    # -- changes ------------------------------------------------------------------
+    def put(self, doc_id: str, text: str, metadata: dict | None = None) -> tuple[int, bool]:
+        """Add or replace a document. Returns (chunks indexed, whether it replaced one)."""
+        entry = {"op": "put", "doc_id": doc_id, "text": text, "metadata": dict(metadata or {})}
+        self._append(entry)
+        result = self._apply(entry)
+        self.maybe_compact()
+        return result
+
+    def delete(self, doc_id: str) -> int:
+        """Remove a document. Returns how many chunks were removed (0: nothing logged)."""
+        if doc_id not in self.rag.documents:
+            return 0
+        entry = {"op": "delete", "doc_id": doc_id}
+        self._append(entry)
+        result = self._apply(entry)
+        self.maybe_compact()
+        return result
+
+    def _apply(self, entry: dict):
+        if entry["op"] == "put":
+            replaced = self.rag.delete_doc(entry["doc_id"]) > 0
+            n = self.rag.ingest_text(entry["text"], doc_id=entry["doc_id"], **entry["metadata"])
+            return n, replaced
+        if entry["op"] == "delete":
+            return self.rag.delete_doc(entry["doc_id"])
+        raise PersistenceError(f"unknown change-log operation {entry['op']!r}")
+
+    def _append(self, entry: dict) -> None:
+        if self._log is None:
+            self.checkpoint()  # first change ever: write the base snapshot
+        self._seq += 1
+        self._log.write(_encode({"seq": self._seq, **entry}))
+        self._log.flush()
+        os.fsync(self._log.fileno())  # durable before the change is applied
+        self.log_entries += 1
+
+    # -- snapshots ----------------------------------------------------------------
+    def checkpoint(self) -> Path:
+        """Write a full snapshot and start an empty log (compaction)."""
+        self.close()
+        snap = save(self.rag, self.data_dir)
+        self.log_entries = 0
+        self._open_log(snap.name)
+        return snap
+
+    def maybe_compact(self) -> bool:
+        """Compact if the log has reached ``compact_every`` entries."""
+        if self.log_entries >= self.compact_every:
+            self.checkpoint()
+            return True
+        return False
+
+    def _open_log(self, snapshot: str) -> None:
+        self.close()
+        self._log = open(self.data_dir / log_name(snapshot), "a", encoding="utf-8")  # noqa: SIM115
+
+    def close(self) -> None:
+        if self._log is not None:
+            self._log.close()
+            self._log = None

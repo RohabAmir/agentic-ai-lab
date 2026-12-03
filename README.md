@@ -186,10 +186,29 @@ With `AILAB_DATA_DIR` set, every document change is saved and the next start loa
 - **Damaged data stops the server** with an error instead of starting empty, because the next
   save would otherwise overwrite the documents still on disk.
 
-BM25 statistics aren't stored; they are rebuilt from chunk text on load, which is cheap.
-Every save rewrites the whole snapshot. That is fine for thousands of documents, but a large
-corpus would want an append-only log. CI checks it in Docker: add a document, restart the
-container, and the document is still there.
+- **Changes go to an append-only log, not a new snapshot.** Each add or delete is one JSON
+  line in the snapshot's change log, with a CRC32 checksum, written and `fsync`'d *before* the
+  change is applied. On start the snapshot is loaded and the log replayed. A torn last line (a
+  crash mid-append) is dropped, since that change was never acknowledged; a bad line anywhere
+  else stops the load. After `compact_every` changes (200) a new snapshot is written and its
+  log starts empty. `/health` shows the log size and how many changes were replayed.
+
+BM25 statistics aren't stored; they are rebuilt from chunk text on load, which is cheap. CI
+checks it in Docker: add a document, restart the container, and the document is still there.
+
+`python examples/bench_persistence.py`: time to index one document and make it durable:
+
+| documents | full snapshot per change | change log | speed-up |
+|---|---|---|---|
+| 200 | 2.1 ms | 0.25 ms | 8x |
+| 2,000 | 13.6 ms | 0.23 ms | 58x |
+| 10,000 | 56.3 ms | 1.15 ms | 49x |
+
+The first version of the log was only 5-7x faster, and its cost still grew with the corpus.
+Profiling showed the disk write was cheap (about 0.6 ms with `fsync`); the time went into
+the in-memory index: `np.vstack` copied every vector on each insert, and deleting a document
+scanned every chunk to find its own. A geometrically growing vector buffer and a
+document-to-chunks map made both independent of corpus size.
 
 ### Streaming answers
 

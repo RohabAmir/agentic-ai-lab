@@ -4,6 +4,30 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-04 - Append-only change log
+
+**Built**
+- `DurableStore`: a write-ahead log per snapshot (one JSON line per change, CRC32, fsync
+  before applying), replay on open, compaction into a new snapshot after N changes.
+- `examples/bench_persistence.py`, and the API now writes through the log.
+
+**Learned**
+- Write-ahead means the order matters: log and fsync first, then apply. A test kills the
+  process between the two, and the change still appears after a restart.
+- A checksum per line separates "crash mid-write" from "corruption". Only a damaged *last*
+  line is safe to drop; anywhere else it means data I can't trust, so loading stops.
+- My first benchmark showed only 5-7x and costs that still grew with the corpus. The profile
+  said the log was fine and the in-memory index was not: `np.vstack` on every insert and a
+  full scan to find a document's chunks. Fixing those took it to 49-58x. Measure before
+  writing the README.
+- `snap-*` also matched the new `snap-*.log.jsonl` files, so cleanup was calling `rmtree`
+  on files and silently failing. A test that counted snapshots caught it.
+
+**Next**
+- The evaluations that need an API key: Claude as condenser, reranker and router.
+
+---
+
 ## 2026-12-04 - Keeping the index across restarts
 
 **Built**

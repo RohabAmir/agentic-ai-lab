@@ -60,13 +60,30 @@ class VectorStore:
             raise ValueError(f"metric must be one of {self.METRICS}")
         self.dim = dim
         self.metric = metric
-        self._vectors = np.zeros((0, dim), dtype=np.float32)
+        # Rows live in a buffer with spare capacity that doubles when full, so adding a
+        # vector is amortised O(1) instead of copying the whole matrix (np.vstack) each time.
+        self._buf = np.zeros((0, dim), dtype=np.float32)
         self._ids: list[str] = []
         self._meta: list[Metadata] = []
         self._pos: dict[str, int] = {}
 
     def __len__(self) -> int:
         return len(self._ids)
+
+    @property
+    def _vectors(self) -> np.ndarray:
+        """The filled rows of the buffer (a view, no copy)."""
+        return self._buf[: len(self._ids)]
+
+    @_vectors.setter
+    def _vectors(self, value: np.ndarray) -> None:
+        self._buf = np.asarray(value, dtype=np.float32)
+
+    def _reserve(self, rows: int) -> None:
+        if rows > len(self._buf):
+            grown = np.zeros((max(rows, 2 * len(self._buf), 16), self.dim), dtype=np.float32)
+            grown[: len(self._ids)] = self._vectors
+            self._buf = grown
 
     @property
     def ids(self) -> list[str]:
@@ -109,7 +126,9 @@ class VectorStore:
                 new_ids.append(id_)
                 new_meta.append(dict(meta))
         if new_rows:
-            self._vectors = np.vstack([self._vectors, np.stack(new_rows)])
+            n = len(self._ids)
+            self._reserve(n + len(new_rows))
+            self._buf[n : n + len(new_rows)] = np.stack(new_rows)
             self._ids += new_ids
             self._meta += new_meta
 

@@ -7,7 +7,7 @@ from ailab.api import Settings, create_app
 from ailab.api.offline import OfflineLLM
 from ailab.llm import ScriptedLLM
 from ailab.rag import HashingEmbedder, RAGPipeline, persistence
-from ailab.rag.persistence import PersistenceError
+from ailab.rag.persistence import DurableStore, PersistenceError, current_snapshot, log_name
 from ailab.vectordb import VectorStore
 
 DOCS = {
@@ -66,7 +66,7 @@ def test_only_the_latest_snapshot_is_kept(tmp_path):
     rag = filled()
     for _ in range(3):
         persistence.save(rag, tmp_path)
-    snaps = list(tmp_path.glob("snap-*"))
+    snaps = [d for d in tmp_path.glob("snap-*") if d.is_dir()]
     assert len(snaps) == 1 and (tmp_path / "CURRENT").read_text() == snaps[0].name
 
 
@@ -87,7 +87,7 @@ def test_crash_mid_save_leaves_previous_snapshot_live(tmp_path, monkeypatch):
     assert persistence.load(survivor, tmp_path) == "snapshot"
     assert "sso" in survivor.documents  # the half-written snapshot was never made current
     persistence.save(rag, tmp_path)  # the next good save also removes the partial directory
-    assert len(list(tmp_path.glob("snap-*"))) == 1
+    assert len([d for d in tmp_path.glob("snap-*") if d.is_dir()]) == 1
 
 
 @pytest.mark.parametrize("damage", ["vectors", "version", "count", "pointer"])
@@ -133,7 +133,12 @@ def seed(tmp_path):
 
 def test_api_changes_survive_a_restart_and_seed_runs_once(tmp_path, seed):
     first = app(tmp_path, seed)
-    assert first.get("/health").json()["storage"] == {"persistent": True, "loaded_from": "seed"}
+    assert first.get("/health").json()["storage"] == {
+        "persistent": True,
+        "loaded_from": "seed",
+        "log_entries": 0,
+        "replayed_on_start": 0,
+    }
     assert first.delete("/documents/sso").status_code == 204
     added = first.post("/documents", json={"doc_id": "invoices", "text": "Invoices are emailed monthly."})
     assert added.status_code == 201
@@ -141,6 +146,7 @@ def test_api_changes_survive_a_restart_and_seed_runs_once(tmp_path, seed):
     second = app(tmp_path, seed)  # same data dir, same seed folder
     health = second.get("/health").json()
     assert health["storage"]["loaded_from"] == "snapshot"
+    assert health["storage"]["replayed_on_start"] == 2  # the delete and the add, from the change log
     assert second.get("/documents").json() == {
         "documents": ["invoices", "mobile", "refunds"]
     }  # sso stays deleted
@@ -168,6 +174,121 @@ def test_without_a_data_dir_nothing_is_written(tmp_path, seed):
     c = TestClient(
         create_app(llm=OfflineLLM(), embedder=HashingEmbedder(64), settings=Settings(seed_dir=str(seed)))
     )
-    assert c.get("/health").json()["storage"] == {"persistent": False, "loaded_from": "seed"}
+    assert c.get("/health").json()["storage"]["persistent"] is False
     c.post("/documents", json={"doc_id": "x", "text": "y"})
     assert not any(p.name == "CURRENT" for p in tmp_path.rglob("CURRENT"))
+
+
+# --- write-ahead change log ------------------------------------------------------------
+
+
+def opened(tmp_path, compact_every=200, **kw) -> DurableStore:
+    store = DurableStore(pipeline(**kw), tmp_path, compact_every=compact_every)
+    store.open()
+    return store
+
+
+def log_path(tmp_path):
+    return tmp_path / log_name(current_snapshot(tmp_path))
+
+
+def test_changes_are_logged_not_snapshotted_and_replayed_on_open(tmp_path):
+    store = opened(tmp_path)
+    for doc_id, text in DOCS.items():
+        store.put(doc_id, text, {"team": "support"})
+    snapshot = current_snapshot(tmp_path)
+    store.put("refunds", "Refunds now take 30 days.")  # replace
+    assert store.delete("sso") > 0 and store.delete("missing") == 0  # unknown ids aren't logged
+    assert current_snapshot(tmp_path) == snapshot  # no new snapshot: changes went to the log
+    assert store.log_entries == 5 and len(log_path(tmp_path).read_text().splitlines()) == 5
+    expected = (store.rag.documents, scored(store.rag, "refund days"))
+    store.close()
+
+    again = DurableStore(pipeline(), tmp_path)
+    assert again.open() == "snapshot" and again.replayed == 5
+    assert (again.rag.documents, scored(again.rag, "refund days")) == expected
+    assert again.rag.documents["refunds"]["text"] == "Refunds now take 30 days."
+
+
+def test_torn_final_line_is_dropped_but_corruption_elsewhere_is_refused(tmp_path):
+    store = opened(tmp_path)
+    store.put("a", "alpha")
+    store.put("b", "beta")
+    store.close()
+    path = log_path(tmp_path)
+    lines = path.read_text().splitlines(keepends=True)
+
+    path.write_text(lines[0] + lines[1][: len(lines[1]) // 2])  # crash mid-append
+    survivor = DurableStore(pipeline(), tmp_path)
+    survivor.open()
+    assert set(survivor.rag.documents) == {"a"} and survivor.replayed == 1
+    survivor.close()
+
+    tampered = lines[0].replace("alpha", "ALPHA")  # bytes changed, checksum no longer matches
+    path.write_text(tampered + lines[1])
+    with pytest.raises(PersistenceError, match="line 1"):
+        DurableStore(pipeline(), tmp_path).open()
+
+
+def test_log_is_compacted_into_a_snapshot_at_the_threshold(tmp_path):
+    store = opened(tmp_path, compact_every=3)
+    store.put("a", "alpha")  # first change: writes the base snapshot, then logs
+    first = current_snapshot(tmp_path)
+    store.put("b", "beta")
+    store.put("c", "gamma")  # third entry -> compaction
+    assert current_snapshot(tmp_path) != first and store.log_entries == 0
+    assert log_path(tmp_path).read_text() == ""
+    snapshot_dirs = [d for d in tmp_path.glob("snap-*") if d.is_dir()]
+    assert len(list(tmp_path.glob("*.log.jsonl"))) == 1 and len(snapshot_dirs) == 1
+    store.put("d", "delta")
+    store.close()
+    again = DurableStore(pipeline(), tmp_path, compact_every=3)
+    again.open()
+    assert set(again.rag.documents) == {"a", "b", "c", "d"} and again.replayed == 1
+
+
+def test_long_log_is_compacted_on_open(tmp_path):
+    store = opened(tmp_path, compact_every=100)
+    for i in range(5):
+        store.put(f"d{i}", f"document {i}")
+    store.close()
+    again = DurableStore(pipeline(), tmp_path, compact_every=3)  # threshold lowered since
+    again.open()
+    assert again.replayed == 5 and again.log_entries == 0 and log_path(tmp_path).read_text() == ""
+
+
+def test_log_is_replayed_on_top_of_a_rebuild(tmp_path):
+    store = opened(tmp_path)
+    store.put("a", "alpha")
+    store.put("b", "beta")
+    store.delete("a")
+    store.close()
+    other = DurableStore(pipeline(dim=64), tmp_path)  # different embedder: rebuild
+    assert other.open() == "rebuilt"
+    assert set(other.rag.documents) == {"b"} and other.rag.retriever.store.dim == 64
+    assert other.log_entries == 0  # rebuilt index was checkpointed
+
+
+def test_crash_between_log_and_apply_is_recovered(tmp_path, monkeypatch):
+    store = opened(tmp_path)
+    store.put("a", "alpha")
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("process killed")
+
+    monkeypatch.setattr(store, "_apply", crash)
+    with pytest.raises(RuntimeError):
+        store.put("b", "beta")  # logged and fsync'd, but never applied in memory
+    store.close()
+    again = DurableStore(pipeline(), tmp_path)
+    again.open()
+    assert set(again.rag.documents) == {"a", "b"}  # the logged change is not lost
+
+
+def test_api_compacts_and_reports_the_log(tmp_path, seed):
+    settings = Settings(data_dir=str(tmp_path / "data"), seed_dir=str(seed), compact_every=2)
+    c = TestClient(create_app(llm=OfflineLLM(), embedder=HashingEmbedder(64), settings=settings))
+    c.post("/documents", json={"doc_id": "one", "text": "first"})
+    assert c.get("/health").json()["storage"]["log_entries"] == 1
+    c.post("/documents", json={"doc_id": "two", "text": "second"})
+    assert c.get("/health").json()["storage"]["log_entries"] == 0  # compacted

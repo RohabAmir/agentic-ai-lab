@@ -25,6 +25,7 @@ import threading
 import uuid
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -45,8 +46,8 @@ from ailab.rag import (
     LLMCondenser,
     RAGPipeline,
     Turn,
-    persistence,
 )
+from ailab.rag.persistence import DurableStore
 
 from .offline import OfflineLLM
 
@@ -111,6 +112,7 @@ class Settings(BaseModel):
     overlap: int = 80
     top_k: int = 4
     max_triage_runs: int = 1000
+    compact_every: int = 200  # change-log entries before a new snapshot is written
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -244,27 +246,27 @@ def create_app(
     # Startup: saved data wins; the seed folder is only used the very first time, so
     # documents deleted through the API don't come back on the next restart.
     origin = "empty"
-    if settings.data_dir:
-        loaded = persistence.load(rag, settings.data_dir)  # raises rather than start empty on bad data
-        if loaded:
-            origin = loaded
-            if loaded == "rebuilt":  # embedder/chunking changed: cache the rebuilt index
-                persistence.save(rag, settings.data_dir)
+    store = DurableStore(rag, settings.data_dir, settings.compact_every) if settings.data_dir else None
+    if store:
+        # Loads the snapshot and replays its change log; raises rather than start empty on bad data.
+        origin = store.open() or "empty"
     if origin == "empty" and settings.seed_dir:
         rag.ingest_dir(Path(settings.seed_dir))
         origin = "seed"
-        if settings.data_dir:
-            persistence.save(rag, settings.data_dir)
+        if store:
+            store.checkpoint()  # the seeded documents become the base snapshot
 
-    def persist() -> None:
-        """Called after every change, under the lock."""
-        if settings.data_dir:
-            persistence.save(rag, settings.data_dir)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        if store:
+            store.close()
 
     app = FastAPI(
         title="agentic-ai-lab API",
         version=__version__,
         description="Document ingest, hybrid search, grounded Q&A with citations, and ticket triage.",
+        lifespan=lifespan,
     )
     app.state.rag, app.state.triage, app.state.runs = rag, triage, runs
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -299,15 +301,22 @@ def create_app(
             "llm": model_name,
             "documents": docs,
             "chunks": chunks,
-            "storage": {"persistent": bool(settings.data_dir), "loaded_from": origin},
+            "storage": {
+                "persistent": store is not None,
+                "loaded_from": origin,
+                "log_entries": store.log_entries if store else 0,
+                "replayed_on_start": store.replayed if store else 0,
+            },
         }
 
     @app.post("/documents", response_model=DocumentOut, status_code=201, dependencies=auth)
     def add_document(doc: DocumentIn) -> DocumentOut:
         with lock:
-            replaced = rag.delete_doc(doc.doc_id)  # re-posting a doc replaces it
-            n = rag.ingest_text(doc.text, doc_id=doc.doc_id, **doc.metadata)
-            persist()
+            if store:  # logged to disk before it is applied
+                n, replaced = store.put(doc.doc_id, doc.text, doc.metadata)
+            else:
+                replaced = rag.delete_doc(doc.doc_id) > 0  # re-posting a doc replaces it
+                n = rag.ingest_text(doc.text, doc_id=doc.doc_id, **doc.metadata)
         return DocumentOut(doc_id=doc.doc_id, chunks=n, replaced=bool(replaced))
 
     @app.get("/documents", dependencies=auth)
@@ -318,9 +327,9 @@ def create_app(
     @app.delete("/documents/{doc_id}", status_code=204, dependencies=auth)
     def delete_document(doc_id: str) -> None:
         with lock:
-            if not rag.delete_doc(doc_id):
+            removed = store.delete(doc_id) if store else rag.delete_doc(doc_id)
+            if not removed:
                 raise HTTPException(status_code=404, detail=f"no document '{doc_id}'")
-            persist()
 
     @app.post("/search", response_model=list[Hit], dependencies=auth)
     def search(body: SearchIn) -> list[Hit]:
