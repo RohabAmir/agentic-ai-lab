@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ailab.llm import LLM
+from ailab.llm import LLM, StreamEvent, stream_chat
 
 from .chunking import Chunk, chunk_text
 from .embeddings import Embedder, HashingEmbedder
@@ -16,6 +17,8 @@ from .retriever import HybridRetriever
 SYSTEM_PROMPT = """You answer questions using only the numbered sources provided.
 Cite every claim with the source number in square brackets, like [1] or [2][3].
 If the sources do not contain the answer, say you don't know - do not guess."""
+
+NO_SOURCES = "I don't know - nothing relevant is indexed."
 
 
 @dataclass
@@ -69,15 +72,50 @@ class RAGPipeline:
             f"[{i}] (from {c.metadata.get('doc_id', '?')})\n{c.text}" for i, c in enumerate(chunks, 1)
         )
 
-    def query(self, question: str, where=None) -> Answer:
+    def retrieve(self, question: str, where=None) -> list[Chunk]:
+        """First stage (plus the reranker, if any): the sources an answer will cite."""
         if self.reranker:
             candidates = self.retriever.retrieve(question, k=self.rerank_candidates, where=where)
-            chunks = self.reranker.rerank(question, candidates, self.top_k)
-        else:
-            chunks = self.retriever.retrieve(question, k=self.top_k, where=where)
+            return self.reranker.rerank(question, candidates, self.top_k)
+        return self.retriever.retrieve(question, k=self.top_k, where=where)
+
+    def _messages(self, question: str, chunks: list[Chunk]) -> list[dict]:
+        return [
+            {"role": "user", "content": f"Sources:\n{self.build_context(chunks)}\n\nQuestion: {question}"}
+        ]
+
+    @staticmethod
+    def _answer(text: str, chunks: list[Chunk]) -> Answer:
+        cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text)})
+        return Answer(text, chunks, cited)
+
+    def answer(self, question: str, chunks: list[Chunk]) -> Answer:
+        """Generate an answer over already-retrieved ``chunks``."""
         if not chunks:
-            return Answer("I don't know - nothing relevant is indexed.", [])
-        prompt = f"Sources:\n{self.build_context(chunks)}\n\nQuestion: {question}"
-        response = self.llm.chat([{"role": "user", "content": prompt}], system=SYSTEM_PROMPT)
-        cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", response.text)})
-        return Answer(response.text, chunks, cited)
+            return Answer(NO_SOURCES, [])
+        response = self.llm.chat(self._messages(question, chunks), system=SYSTEM_PROMPT)
+        return self._answer(response.text, chunks)
+
+    def query(self, question: str, where=None) -> Answer:
+        return self.answer(question, self.retrieve(question, where=where))
+
+    def stream_answer(self, question: str, chunks: list[Chunk]) -> Iterator[StreamEvent]:
+        """Stream an answer over already-retrieved ``chunks``.
+
+        Yields ``text`` (and possibly ``fallback``) events, then one ``done`` event whose
+        ``data`` is the final ``Answer`` with citations parsed from the full text. Raises
+        ``LLMRefusal`` after any partial text if the model declined."""
+        if not chunks:
+            yield StreamEvent("text", NO_SOURCES)
+            yield StreamEvent("done", Answer(NO_SOURCES, []))
+            return
+        parts: list[str] = []
+        for event in stream_chat(self.llm, self._messages(question, chunks), system=SYSTEM_PROMPT):
+            if event.type == "done":
+                # Prefer the final message's text; it is the source of truth for citations.
+                text = event.data.text or "".join(parts)
+                yield StreamEvent("done", self._answer(text, chunks))
+                return
+            if event.type == "text":
+                parts.append(event.data)
+            yield event

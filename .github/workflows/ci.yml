@@ -34,6 +34,10 @@ jobs:
           curl --fail -X POST http://localhost:8000/ask \
             -H 'content-type: application/json' \
             -d '{"question": "How long do I have to request a refund?"}'
+          curl --fail -N -X POST http://localhost:8000/ask/stream \
+            -H 'content-type: application/json' \
+            -d '{"question": "How long do I have to request a refund?"}' | tee stream.txt
+          grep -q '^event: done' stream.txt
       - name: Logs on failure
         if: failure()
         run: docker logs api

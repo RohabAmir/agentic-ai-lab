@@ -4,6 +4,34 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-03 - Streaming answers
+
+**Built**
+- `ClaudeLLM.stream_chat` on the SDK's streaming API with server-side refusal fallbacks; a
+  word-chunking fallback so offline and test models drive the same code path.
+- `RAGPipeline.retrieve` / `answer` / `stream_answer`, and `POST /ask/stream` (server-sent
+  events: sources, tokens, fallback, done or error). A small terminal client example.
+
+**Learned**
+- I wrote a comment claiming a client disconnect would close the upstream model stream, then
+  tested it against a real server: it didn't. Starlette stops pulling from a sync generator
+  but never closes it, so a real Claude stream would keep generating (and billing) for
+  nobody. Running the generator in a worker thread with a stop flag fixed it; it now closes
+  within one token, and a regression test covers it. Test the claims in your comments.
+- Once the 200 status and first bytes are sent, errors can only travel in-band, so the
+  protocol needs an `error` event and a rule for what the client does with partial text.
+- With server-side fallbacks, a mid-stream decline doesn't invalidate streamed text: the
+  fallback model continues from it. Only a refusal of the whole chain means "discard".
+- Splitting retrieval from generation let the API hold its index lock for retrieval only;
+  before, one slow answer blocked every other request.
+- A test client reads the whole response at once, so it can't show whether tokens arrive
+  incrementally. A slow fake model behind a real uvicorn server, timing each event, can.
+
+**Next**
+- A small web UI on top of `/ask/stream`.
+
+---
+
 ## 2026-12-01 - FastAPI service
 
 **Built**

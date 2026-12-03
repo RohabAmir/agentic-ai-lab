@@ -16,25 +16,78 @@ Interactive docs are served at /docs.
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 import os
 import secrets
 import threading
 import uuid
 from collections import OrderedDict
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ailab import __version__
 from ailab.automations import Ticket, TriageDecision, TriageWorkflow
 from ailab.llm import LLM, LLMRefusal
 from ailab.orchestration import GraphRun
-from ailab.rag import Embedder, HashingEmbedder, RAGPipeline
+from ailab.rag import Chunk, Embedder, HashingEmbedder, RAGPipeline
 
 from .offline import OfflineLLM
+
+log = logging.getLogger("ailab.api")
+
+
+_DONE = object()
+
+
+async def stream_in_thread(make_iterator: Callable[[], Iterator[str]]) -> AsyncIterator[str]:
+    """Run a blocking iterator in a worker thread and re-yield its items asynchronously.
+
+    Why not hand the sync generator to StreamingResponse directly? When a client hangs up,
+    Starlette stops pulling from a sync generator but never closes it, so the upstream
+    model stream stays open (and keeps generating) until garbage collection. Here, a
+    disconnect cancels this coroutine, the ``finally`` sets ``stop``, and the worker closes
+    the generator after its current item, which closes the model stream too."""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[Any] = asyncio.Queue()
+    stop = threading.Event()
+
+    def put(item: Any) -> None:
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+        except RuntimeError:  # event loop already closed (server shutting down)
+            pass
+
+    def worker() -> None:
+        iterator = make_iterator()
+        try:
+            for item in iterator:
+                if stop.is_set():
+                    break
+                put(item)
+        finally:
+            close = getattr(iterator, "close", None)
+            if close:
+                close()
+            put(_DONE)
+
+    loop.run_in_executor(None, worker)
+    try:
+        while (item := await queue.get()) is not _DONE:
+            yield item
+    finally:
+        stop.set()
+
+
+def sse(event: str, data: Any) -> str:
+    """One server-sent event. ``data`` is JSON, so newlines in text can't break framing."""
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
 # ----------------------------------------------------------------------------- settings
@@ -183,7 +236,7 @@ def create_app(
         return {
             "status": "ok",
             "version": __version__,
-            "llm": getattr(llm, "name", None) or getattr(llm, "model", type(llm).__name__),
+            "llm": model_name,
             "documents": docs,
             "chunks": chunks,
         }
@@ -220,19 +273,69 @@ def create_app(
             for c, s in scored
         ]
 
+    model_name = getattr(llm, "name", None) or getattr(llm, "model", type(llm).__name__)
+
+    def sources_of(chunks: list[Chunk]) -> list[Source]:
+        return [
+            Source(n=i, chunk_id=c.id, doc_id=c.metadata.get("doc_id", c.id), text=c.text)
+            for i, c in enumerate(chunks, 1)
+        ]
+
     @app.post("/ask", response_model=AskOut, dependencies=auth)
     def ask(body: AskIn) -> AskOut:
-        with lock:
-            answer = rag.query(body.question)
+        with lock:  # hold the index lock for retrieval only, not for the LLM call
+            chunks = rag.retrieve(body.question)
+        answer = rag.answer(body.question, chunks)
         return AskOut(
             answer=answer.text,
             grounded=answer.grounded,
             cited=answer.cited,
-            sources=[
-                Source(n=i, chunk_id=c.id, doc_id=c.metadata.get("doc_id", c.id), text=c.text)
-                for i, c in enumerate(answer.sources, 1)
-            ],
-            model=getattr(llm, "name", None) or getattr(llm, "model", type(llm).__name__),
+            sources=sources_of(answer.sources),
+            model=model_name,
+        )
+
+    @app.post("/ask/stream", dependencies=auth, response_class=StreamingResponse)
+    def ask_stream(body: AskIn) -> StreamingResponse:
+        """Server-sent events: ``sources``, then ``token``s (and ``fallback`` if another model
+        took over mid-answer), then ``done`` with citations - or ``error``. On an ``error``
+        with ``discard_partial: true`` the client must drop the tokens it already showed."""
+        with lock:
+            chunks = rag.retrieve(body.question)
+
+        def events() -> Iterator[str]:
+            yield sse(
+                "sources", {"model": model_name, "sources": [s.model_dump() for s in sources_of(chunks)]}
+            )
+            try:
+                for event in rag.stream_answer(body.question, chunks):
+                    if event.type == "text":
+                        yield sse("token", {"text": event.data})
+                    elif event.type == "fallback":
+                        yield sse("fallback", {"model": event.data})
+                    elif event.type == "done":
+                        answer = event.data
+                        yield sse(
+                            "done",
+                            {"answer": answer.text, "grounded": answer.grounded, "cited": answer.cited},
+                        )
+            except LLMRefusal as exc:
+                yield sse(
+                    "error",
+                    {"code": "refusal", "detail": f"the model declined: {exc}", "discard_partial": True},
+                )
+            except Exception:
+                # The 200 status is already sent, so errors must travel in-band. Log the
+                # details server-side; don't leak internals to the client.
+                log.exception("streaming answer failed")
+                yield sse(
+                    "error",
+                    {"code": "internal", "detail": "answer generation failed", "discard_partial": True},
+                )
+
+        return StreamingResponse(
+            stream_in_thread(events),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     def triage_out(run_id: str, run: GraphRun) -> TriageOut:

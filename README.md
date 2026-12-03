@@ -95,6 +95,7 @@ docker run -p 8000:8000 -e ANTHROPIC_API_KEY agentic-ai-lab     # answers with C
 | DELETE | `/documents/{doc_id}` | remove a document from both the vector index and BM25 |
 | POST | `/search` | hybrid, dense or sparse search with scores |
 | POST | `/ask` | grounded answer with numbered citations, sources and a `grounded` flag |
+| POST | `/ask/stream` | the same answer streamed as server-sent events (see below) |
 | POST | `/triage` | classify a ticket and reply, escalate, or return `needs_review` |
 | GET | `/triage/{run_id}` | look up a triage run |
 | POST | `/triage/{run_id}/review` | approve or reject a paused run; the workflow resumes |
@@ -104,6 +105,30 @@ curl -s localhost:8000/ask -H 'content-type: application/json' \
   -d '{"question": "How long do I have to request a refund?"}'
 # {"answer": "Purchases can be refunded within 14 days ... [1]", "grounded": true, "cited": [1], ...}
 ```
+
+### Streaming answers
+
+`POST /ask/stream` returns `text/event-stream`. Each event's `data` is JSON:
+
+| event | data | when |
+|---|---|---|
+| `sources` | `{model, sources: [{n, doc_id, chunk_id, text}]}` | first, before generation starts |
+| `token` | `{text}` | each piece of the answer as the model writes it |
+| `fallback` | `{model}` | the model declined mid-answer and a fallback model continued; text so far stays valid |
+| `done` | `{answer, grounded, cited}` | last; citations are parsed from the full text |
+| `error` | `{code, detail, discard_partial}` | instead of `done`; with `discard_partial` the client must drop the tokens it showed |
+
+```bash
+curl -N localhost:8000/ask/stream -H 'content-type: application/json' \
+  -d '{"question": "How long do I have to request a refund?"}'
+python examples/stream_client.py "How long do I have to request a refund?"
+```
+
+With Claude, tokens come from the SDK's streaming API with server-side refusal fallbacks
+enabled. Errors after the stream starts can't change the HTTP status (200 is already sent), so
+they arrive as an `error` event; internal details are logged, not sent. If the client
+disconnects, the server closes the upstream model stream within one token rather than letting
+it run on: verified against a real uvicorn server, and covered by a regression test.
 
 Configuration is by environment variable: `ANTHROPIC_API_KEY` switches from offline mode to
 Claude; `AILAB_API_KEY` requires an `X-API-Key` header on every endpoint except `/health`;
