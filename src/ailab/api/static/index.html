@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agentic-ai-lab</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◆</span>
+      <h1>agentic-ai-lab</h1>
+    </div>
+    <div class="status" id="status" aria-live="polite">connecting…</div>
+    <details class="settings">
+      <summary>Settings</summary>
+      <label for="api-key">API key <small>(only if the server sets <code>AILAB_API_KEY</code>)</small></label>
+      <input id="api-key" type="password" autocomplete="off" placeholder="X-API-Key">
+    </details>
+  </header>
+
+  <p class="banner" id="offline-banner" hidden>
+    Offline mode: answers quote the top source and triage uses keyword rules.
+    Start the server with <code>ANTHROPIC_API_KEY</code> set to answer with Claude.
+  </p>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true">Ask</button>
+    <button role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false">Search</button>
+    <button role="tab" id="tab-docs" aria-controls="panel-docs" aria-selected="false">Documents</button>
+    <button role="tab" id="tab-triage" aria-controls="panel-triage" aria-selected="false">Triage</button>
+  </nav>
+
+  <main>
+    <!-- Ask ------------------------------------------------------------------------ -->
+    <section role="tabpanel" id="panel-ask" aria-labelledby="tab-ask">
+      <form id="ask-form" class="card">
+        <label for="question">Ask the knowledge base</label>
+        <div class="row">
+          <input id="question" name="question" required maxlength="2000"
+                 placeholder="How long do I have to request a refund?">
+          <button type="submit" id="ask-btn">Ask</button>
+          <button type="button" id="stop-btn" class="secondary" hidden>Stop</button>
+        </div>
+        <div class="examples" aria-label="Example questions">
+          <button type="button" class="chip">Can I keep working on a plane with no internet?</button>
+          <button type="button" class="chip">Do you refund us when the service is down?</button>
+          <button type="button" class="chip">Let employees log in with our company Okta accounts</button>
+        </div>
+      </form>
+
+      <article id="answer-card" class="card" hidden>
+        <div class="answer-head">
+          <h2>Answer</h2>
+          <span id="grounded" class="badge" hidden></span>
+        </div>
+        <p id="notice" class="notice" hidden></p>
+        <div id="answer" class="answer" aria-live="polite"></div>
+        <h3 id="sources-title" hidden>Sources</h3>
+        <ol id="sources" class="sources"></ol>
+      </article>
+    </section>
+
+    <!-- Search --------------------------------------------------------------------- -->
+    <section role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden>
+      <form id="search-form" class="card">
+        <label for="search-query">Search</label>
+        <div class="row">
+          <input id="search-query" required maxlength="2000" placeholder="SAML single sign-on">
+          <select id="search-mode" aria-label="Retrieval mode">
+            <option value="hybrid">hybrid</option>
+            <option value="dense">dense</option>
+            <option value="sparse">BM25</option>
+          </select>
+          <button type="submit">Search</button>
+        </div>
+      </form>
+      <ol id="search-results" class="results"></ol>
+    </section>
+
+    <!-- Documents ------------------------------------------------------------------ -->
+    <section role="tabpanel" id="panel-docs" aria-labelledby="tab-docs" hidden>
+      <form id="doc-form" class="card">
+        <label for="doc-id">Add or replace a document</label>
+        <input id="doc-id" required maxlength="200" pattern="[\w.\-]+" placeholder="document-id (letters, digits, . _ -)">
+        <textarea id="doc-text" required rows="6" maxlength="200000" placeholder="Paste Markdown or plain text…"></textarea>
+        <div class="row end"><button type="submit">Save document</button></div>
+      </form>
+      <div class="card">
+        <h2>Indexed documents <span id="doc-count" class="muted"></span></h2>
+        <ul id="doc-list" class="doc-list"></ul>
+      </div>
+    </section>
+
+    <!-- Triage --------------------------------------------------------------------- -->
+    <section role="tabpanel" id="panel-triage" aria-labelledby="tab-triage" hidden>
+      <form id="triage-form" class="card">
+        <label for="ticket-subject">Support ticket</label>
+        <input id="ticket-subject" required maxlength="300" placeholder="Subject">
+        <textarea id="ticket-body" rows="4" maxlength="20000" placeholder="Describe the problem…"></textarea>
+        <div class="row end"><button type="submit">Triage</button></div>
+      </form>
+      <article id="triage-card" class="card" hidden>
+        <div class="answer-head">
+          <h2>Result</h2>
+          <span id="triage-status" class="badge"></span>
+        </div>
+        <dl id="triage-details" class="details"></dl>
+        <div id="review" class="row" hidden>
+          <span>A person needs to review this ticket before it continues.</span>
+          <button type="button" id="approve-btn">Approve</button>
+          <button type="button" id="reject-btn" class="secondary">Reject → escalate</button>
+        </div>
+      </article>
+    </section>
+
+    <p id="toast" class="toast" role="alert" hidden></p>
+  </main>
+</body>
+</html>

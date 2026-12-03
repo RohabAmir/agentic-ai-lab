@@ -11,7 +11,7 @@ LangChain, LangGraph, LlamaIndex, FAISS and Pinecone do under the hood.
 | [`orchestration`](src/ailab/orchestration) | A small LangGraph-style state-graph engine | nodes/edges, conditional routing, cycles, checkpoints, retries, human-in-the-loop interrupts, Mermaid export |
 | [`agents`](src/ailab/agents) | Tool-using agent + supervisor/worker multi-agent system | hand-written agent loop, parallel tool calls, tool errors, turn limits, agents-as-tools delegation |
 | [`automations`](src/ailab/automations) | Support-ticket triage workflow | structured outputs (Pydantic), RAG-drafted replies, escalation, human review |
-| [`api`](src/ailab/api) | FastAPI service over all of the above | document ingest/delete, search, cited Q&A, triage with a human-review step, API-key auth, offline mode, Docker |
+| [`api`](src/ailab/api) | FastAPI service and web UI over all of the above | document ingest/delete, search, cited Q&A streamed over SSE, triage with a human-review step, API-key auth, offline mode, Docker, browser tests |
 
 LLM calls go through a small `LLM` protocol ([`llm.py`](src/ailab/llm.py)), so every module runs:
 
@@ -105,6 +105,27 @@ curl -s localhost:8000/ask -H 'content-type: application/json' \
   -d '{"question": "How long do I have to request a refund?"}'
 # {"answer": "Purchases can be refunded within 14 days ... [1]", "grounded": true, "cited": [1], ...}
 ```
+
+### Web UI
+
+Open http://127.0.0.1:8000/ for a small UI over the same API: streaming answers with
+clickable citations, search with a retrieval-mode switch, document upload and deletion, and
+the triage flow with Approve / Reject for tickets that need review.
+
+![Web UI answering a question with a clickable citation](docs/images/web-ui.png)
+
+It is plain HTML, CSS and JavaScript served by FastAPI, with no build step, framework or
+CDN, so it ships inside the Python package and the Docker image. Server text is inserted with
+`textContent`, never `innerHTML`, so a document containing markup is shown as text. The
+answer badge says "Cites retrieved sources" rather than "correct": it checks that every
+citation points at a retrieved source, not that the answer is right. Light and dark themes
+follow the system setting, the tabs work with the keyboard, and the layout fits a 375 px
+phone screen.
+
+`tests/e2e` drives the UI in Chromium against a live server: streaming, Stop, citation
+highlighting, an HTML-injection probe, the triage review flow and phone width. They run in
+CI and skip locally unless Playwright is installed
+(`pip install playwright && playwright install chromium`).
 
 ### Streaming answers
 

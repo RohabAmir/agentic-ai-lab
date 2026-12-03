@@ -38,6 +38,19 @@ jobs:
             -H 'content-type: application/json' \
             -d '{"question": "How long do I have to request a refund?"}' | tee stream.txt
           grep -q '^event: done' stream.txt
+          curl --fail -s http://localhost:8000/ | grep -q '<title>agentic-ai-lab</title>'
+          curl --fail -s -o /dev/null http://localhost:8000/static/app.js
       - name: Logs on failure
         if: failure()
         run: docker logs api
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,api]" playwright
+      - run: playwright install --with-deps chromium
+      - run: pytest tests/e2e -v

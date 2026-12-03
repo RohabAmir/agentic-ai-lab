@@ -7,6 +7,7 @@
 - [x] HNSW deletes (tombstones, self-widening search, rebuild) and exact save/load
 - [x] FastAPI service: ingest, search, cited Q&A, triage with human review, auth, offline mode, Docker + CI smoke test
 - [x] Streaming answers over server-sent events, with refusal/fallback handling and disconnect cleanup
+- [x] Web UI (no build step): streaming chat with citations, search, documents, triage review; browser tests in CI
 - [x] RAG pipeline: chunking, hashing embeddings, BM25, hybrid retrieval with RRF, cited answers
 - [x] Neural embeddings (sentence-transformers) and a retrieval eval (hit@k, recall@k, MRR, nDCG)
 - [x] Cross-encoder and LLM rerankers, measured with the eval
@@ -41,5 +42,5 @@
 
 ### Full-stack
 - [ ] Persistent storage for the API's index (save/load on startup and shutdown)
-- [ ] Small Next.js UI with streaming chat and source highlighting
+- [ ] Conversation history and follow-up questions in the UI
 - [ ] Docker Compose deployment, tracing with OpenTelemetry

@@ -150,3 +150,20 @@ def test_bm25_remove_and_retriever_delete_doc():
     )
     assert r.delete_doc("x") == 2 and r.doc_ids() == ["y"] and len(r.store) == 1
     assert r.delete_doc("x") == 0
+
+
+def test_web_ui_is_served():
+    c = client()
+    page = c.get("/")
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert '<script src="/static/app.js"' in page.text
+    assert c.get("/static/app.js").status_code == 200
+    assert c.get("/static/app.css").status_code == 200
+    assert "/" not in c.get("/openapi.json").json()["paths"]
+
+
+def test_web_ui_page_loads_without_api_key_but_api_calls_need_it():
+    c = TestClient(create_app(llm=OfflineLLM(), embedder=HashingEmbedder(64), settings=Settings(api_key="k")))
+    assert c.get("/").status_code == 200
+    assert c.get("/static/app.js").status_code == 200
+    assert c.get("/documents").status_code == 401

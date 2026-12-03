@@ -4,6 +4,33 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-03 - Web UI
+
+**Built**
+- A single-page UI served by FastAPI: streaming Q&A with clickable citations and a Stop
+  button, search, document management and the triage review flow. Plain HTML/CSS/JS.
+- Browser tests (Playwright + Chromium) against a live server, run in their own CI job.
+
+**Learned**
+- `EventSource` can't send a POST body, so the page reads the SSE stream from `fetch()`
+  with a small parser. The Stop button aborts the fetch, and the server's disconnect
+  handling from the last change then closes the model stream.
+- `[hidden]` loses to any author `display` rule: the Approve/Reject row stayed visible
+  after a decision because `.row` sets `display: flex`. A browser test caught it; a global
+  `[hidden] { display: none !important }` fixed it, and the test now guards it.
+- The browser tests also caught a 404 for `/favicon.ico` that the browser requests on its
+  own; a console-error check is a cheap net for this kind of thing.
+- Looking at screenshots changed the wording: offline mode answered a question from the
+  wrong page and the badge still said "Grounded". "Grounded" only meant "cites a real
+  source", so the label now says exactly that.
+- Rendering everything with `textContent` made the HTML-injection test pass on the first
+  try; that is the reason to choose it over `innerHTML` from the start.
+
+**Next**
+- Conversation history and follow-up questions; persist the API's index across restarts.
+
+---
+
 ## 2026-12-03 - Streaming answers
 
 **Built**

@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ailab import __version__
@@ -41,6 +42,7 @@ from ailab.rag import Chunk, Embedder, HashingEmbedder, RAGPipeline
 from .offline import OfflineLLM
 
 log = logging.getLogger("ailab.api")
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 _DONE = object()
@@ -218,6 +220,17 @@ def create_app(
         description="Document ingest, hybrid search, grounded Q&A with citations, and ticket triage.",
     )
     app.state.rag, app.state.triage, app.state.runs = rag, triage, runs
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def web_ui() -> FileResponse:
+        # The page itself is public; the API calls it makes still need X-API-Key if one is set.
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> FileResponse:
+        # Browsers request this path on their own, whatever the page links to.
+        return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
 
     def require_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
         if settings.api_key and not (x_api_key and secrets.compare_digest(x_api_key, settings.api_key)):
