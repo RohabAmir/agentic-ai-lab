@@ -83,9 +83,14 @@ Or with Docker (seeded with the 41-document demo corpus):
 
 ```bash
 docker build -t agentic-ai-lab .
-docker run -p 8000:8000 -v ailab-data:/data agentic-ai-lab                       # offline
+docker run -p 8000:8000 -v ailab-data:/data agentic-ai-lab                       # offline answers
 docker run -p 8000:8000 -v ailab-data:/data -e ANTHROPIC_API_KEY agentic-ai-lab   # answers with Claude
 ```
+
+The image retrieves with the MiniLM embedding model, downloaded at build time so the container
+starts with no network access (CI checks this with `--network none`). It is about 2.3 GB,
+mostly CPU-only PyTorch. `docker build --build-arg EMBEDDER=hashing -t agentic-ai-lab:slim .`
+gives a 340 MB image with the hashing baseline instead, which falls for decoy documents.
 
 | method | path | what it does |
 |---|---|---|
@@ -111,6 +116,11 @@ curl -s localhost:8000/ask -H 'content-type: application/json' \
 Open http://127.0.0.1:8000/ for a small UI over the same API: streaming answers with
 clickable citations, search with a retrieval-mode switch, document upload and deletion, and
 the triage flow with Approve / Reject for tickets that need review.
+
+The example buttons are questions that retrieve the right page with either embedder, plus one
+marked **Hard case**: "Do you refund us when the service is down?" shares its words with the
+refunds page, but the answer is on the SLA-credits page. Plain retrieval gets it wrong with
+both embedders; the cross-encoder reranker below is what fixes cases like it.
 
 ![Web UI answering a question with a clickable citation](docs/images/web-ui.png)
 
@@ -236,20 +246,25 @@ it run on: verified against a real uvicorn server, and covered by a regression t
 
 Configuration is by environment variable: `ANTHROPIC_API_KEY` switches from offline mode to
 Claude; `AILAB_API_KEY` requires an `X-API-Key` header on every endpoint except `/health`;
-`AILAB_EMBEDDER` picks `hashing` (default, no download) or a sentence-transformers model;
+`AILAB_EMBEDDER` is `auto` by default (MiniLM when the `neural` extra is installed, otherwise
+the hashing baseline, with a warning in the log), `hashing`, or a sentence-transformers model
+name; `/health` reports which one is in use;
 `AILAB_SEED_DIR` ingests a folder of Markdown files on first start; `AILAB_DATA_DIR` keeps
 documents and the index on disk across restarts (the Docker image uses `/data`).
 
 Without an API key the service runs in **offline mode**: answers quote the first sentence of
 the top-ranked source (no generation, so nothing is made up, but nothing is synthesised either)
 and triage uses keyword rules. It is there so the API can be tried and tested end to end; the
-answers come from Claude only when a key is set. With the default hashing embedder, offline
-search also inherits the weaknesses measured below: "Does the mobile app work offline?"
-retrieves the desktop-app page, the decoy from the eval set; with
-`AILAB_EMBEDDER=sentence-transformers/all-MiniLM-L6-v2` it retrieves the mobile-app page.
+answers come from Claude only when a key is set.
+
+The embedder matters more than it looks. With the hashing baseline, "Do you have a mobile app?"
+retrieves the desktop-app page, the decoy from the eval set; MiniLM retrieves the mobile-app
+page. That is why MiniLM is the default whenever it is installed, and why the Docker image
+ships with it.
 
 The app is built by `create_app(llm, embedder, settings)`, so tests inject a scripted model.
-CI runs the API tests on Python 3.10, 3.12 and 3.13, builds the Docker image and smoke-tests it.
+CI runs the API tests on Python 3.10, 3.12 and 3.13, builds both Docker images and smoke-tests
+them, including that an example question retrieves the right page.
 
 ## Retrieval eval
 

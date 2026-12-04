@@ -7,7 +7,8 @@ Configuration (environment variables):
 
 * ``ANTHROPIC_API_KEY`` - use Claude; without it the service runs in offline mode
 * ``AILAB_API_KEY``     - if set, every endpoint except /health needs ``X-API-Key``
-* ``AILAB_EMBEDDER``    - ``hashing`` (default, no download) or a sentence-transformers model name
+* ``AILAB_EMBEDDER``    - ``auto`` (default: MiniLM if sentence-transformers is installed, else
+                          ``hashing``), ``hashing`` (no download), or a sentence-transformers model name
 * ``AILAB_SEED_DIR``    - a folder of .md files to ingest at startup
 * ``AILAB_HOST`` / ``AILAB_PORT`` - bind address for ``ailab-api``
 
@@ -17,6 +18,7 @@ Interactive docs are served at /docs.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
@@ -105,7 +107,7 @@ def sse(event: str, data: Any) -> str:
 # ----------------------------------------------------------------------------- settings
 class Settings(BaseModel):
     api_key: str | None = None
-    embedder: str = "hashing"
+    embedder: str = "auto"
     seed_dir: str | None = None
     data_dir: str | None = None
     chunk_size: int = 600
@@ -118,7 +120,7 @@ class Settings(BaseModel):
     def from_env(cls) -> Settings:
         return cls(
             api_key=os.environ.get("AILAB_API_KEY") or None,
-            embedder=os.environ.get("AILAB_EMBEDDER", "hashing"),
+            embedder=os.environ.get("AILAB_EMBEDDER", "auto"),
             seed_dir=os.environ.get("AILAB_SEED_DIR") or None,
             data_dir=os.environ.get("AILAB_DATA_DIR") or None,
         )
@@ -132,12 +134,27 @@ def default_llm() -> LLM:
     return OfflineLLM()
 
 
+DEFAULT_NEURAL_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+
+
 def make_embedder(name: str) -> Embedder:
+    """``auto`` picks the best embedder that is installed. The hashing embedder is the
+    baseline from the evals: fine for tests, but it falls for decoy documents that a
+    neural model gets right (see the README's retrieval eval)."""
+    if name == "auto":
+        if importlib.util.find_spec("sentence_transformers") is None:
+            log.warning("sentence-transformers not installed: using the hashing baseline embedder")
+            return HashingEmbedder()
+        name = DEFAULT_NEURAL_MODEL
     if name == "hashing":
         return HashingEmbedder()
     from ailab.rag import SentenceTransformerEmbedder
 
     return SentenceTransformerEmbedder(name)
+
+
+def embedder_name(embedder: Embedder) -> str:
+    return getattr(embedder, "model_name", None) or f"hashing-{embedder.dim}"
 
 
 # ----------------------------------------------------------------------------- schemas
@@ -299,6 +316,7 @@ def create_app(
             "status": "ok",
             "version": __version__,
             "llm": model_name,
+            "embedder": embedder_name(rag.retriever.embedder),
             "documents": docs,
             "chunks": chunks,
             "storage": {

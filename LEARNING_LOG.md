@@ -4,6 +4,25 @@ Short notes on what I built, what surprised me and what I'd do differently. Newe
 
 ---
 
+## 2026-12-04 - Making the demo honest
+
+**Built**
+- `AILAB_EMBEDDER=auto` (MiniLM when installed), the embedder shown in `/health`, and a Docker
+  image with CPU-only PyTorch and the model downloaded at build time.
+- New example buttons, each checked to retrieve the right page, plus one labelled hard case.
+
+**Learned**
+- Writing a test guide exposed what my unit tests didn't: with the default hashing embedder,
+  all three example buttons retrieved the decoy page. The eval had measured exactly this
+  weakness, but the demo defaults ignored it.
+- Defaults are part of the product. The best model is now the default wherever it is
+  installed, and the image starts with no network access, so startup can't hang on a
+  download (CI runs it with `--network none`).
+- The cost is size: 2.3 GB instead of 340 MB. A slim build stays available, and the README
+  says what it trades away.
+
+---
+
 ## 2026-12-04 - Append-only change log
 
 **Built**

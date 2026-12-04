@@ -41,7 +41,9 @@ def server():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    app = create_app(llm=SlowOfflineLLM(), settings=Settings(seed_dir=str(CORPUS)))
+    # Pinned to the hashing embedder so the browser tests behave the same with or without
+    # the neural extra installed.
+    app = create_app(llm=SlowOfflineLLM(), settings=Settings(seed_dir=str(CORPUS), embedder="hashing"))
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
@@ -187,3 +189,11 @@ def test_fits_a_phone_screen(browser, server):
     overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert overflow <= 0
     page.close()
+
+
+def test_hard_case_button_sends_only_the_question(page):
+    with page.expect_request("**/ask/stream") as request:
+        page.click(".chip.hard")
+    assert request.value.post_data_json["question"] == "Do you refund us when the service is down?"
+    wait_done(page)
+    assert page.text_content(f"{LAST} .q") == "Do you refund us when the service is down?"

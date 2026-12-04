@@ -202,7 +202,7 @@ function updateThreadChrome() {
   $("#examples").hidden = started;
   $("#thread-tools").hidden = !started;
   $("#question-label").textContent = started ? "Ask a follow-up" : "Ask the knowledge base";
-  $("#question").placeholder = started ? "e.g. Does it work offline?" : "How long do I have to request a refund?";
+  $("#question").placeholder = started ? "e.g. Does it work without internet?" : "How long do I have to request a refund?";
 }
 
 async function ask(question) {
@@ -271,7 +271,8 @@ $("#new-chat-btn").addEventListener("click", () => {
   $("#question").focus();
 });
 for (const chip of document.querySelectorAll(".chip")) {
-  chip.addEventListener("click", () => ask(chip.textContent));
+  // data-q holds the question when the button's text also carries a label ("Hard case: ...").
+  chip.addEventListener("click", () => ask(chip.dataset.q || chip.textContent));
 }
 
 // --- search ------------------------------------------------------------------------

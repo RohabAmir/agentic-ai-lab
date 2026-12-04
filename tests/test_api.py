@@ -167,3 +167,23 @@ def test_web_ui_page_loads_without_api_key_but_api_calls_need_it():
     assert c.get("/").status_code == 200
     assert c.get("/static/app.js").status_code == 200
     assert c.get("/documents").status_code == 401
+
+
+def test_auto_embedder_falls_back_to_hashing_without_the_neural_extra(monkeypatch):
+    import importlib.util
+
+    from ailab.api import app as app_module
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *a: None if name == "sentence_transformers" else real(name, *a),
+    )
+    emb = app_module.make_embedder("auto")
+    assert isinstance(emb, HashingEmbedder) and app_module.embedder_name(emb) == f"hashing-{emb.dim}"
+    assert isinstance(app_module.make_embedder("hashing"), HashingEmbedder)
+
+
+def test_health_reports_the_embedder():
+    assert client().get("/health").json()["embedder"] == "hashing-256"

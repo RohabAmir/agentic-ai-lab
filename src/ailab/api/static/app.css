@@ -177,3 +177,4 @@ button:disabled { opacity: 0.55; cursor: progress; }
 }
 #thread-tools { margin-top: 10px; }
 #thread-tools span { margin-right: auto; }
+.chip.hard { background: transparent; color: var(--warn); border: 1px dashed var(--warn); }

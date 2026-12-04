@@ -48,9 +48,12 @@
           <button type="button" id="stop-btn" class="secondary" hidden>Stop</button>
         </div>
         <div class="examples" id="examples" aria-label="Example questions">
-          <button type="button" class="chip">Do you have a mobile app?</button>
-          <button type="button" class="chip">Do you refund us when the service is down?</button>
-          <button type="button" class="chip">Let employees log in with our company Okta accounts</button>
+          <button type="button" class="chip">How long do I have to request a refund?</button>
+          <button type="button" class="chip">Can our finance team pay with a purchase order?</button>
+          <button type="button" class="chip">Who changed this permission and when?</button>
+          <button type="button" class="chip">Do you have a desktop app?</button>
+          <button type="button" class="chip hard" data-q="Do you refund us when the service is down?"
+                  title="A decoy: the refunds page shares these words, but the answer is on the SLA-credits page. Plain retrieval usually gets this wrong; the README's reranker section shows what fixes it.">Hard case: Do you refund us when the service is down?</button>
         </div>
         <div class="row end" id="thread-tools" hidden>
           <span class="muted small">Follow-up questions use the conversation so far.</span>

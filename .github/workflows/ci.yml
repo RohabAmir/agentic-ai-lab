@@ -30,10 +30,13 @@ jobs:
       - name: Smoke test
         run: |
           docker run -d --name api -p 8000:8000 agentic-ai-lab
-          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/health
-          curl --fail -X POST http://localhost:8000/ask \
+          curl --fail --retry 60 --retry-delay 1 --retry-all-errors http://localhost:8000/health | tee health.json
+          grep -q '"embedder":"sentence-transformers/all-MiniLM-L6-v2"' health.json
+          # An example question from the UI must retrieve the right page.
+          curl --fail -s -X POST http://localhost:8000/ask \
             -H 'content-type: application/json' \
-            -d '{"question": "How long do I have to request a refund?"}'
+            -d '{"question": "Who changed this permission and when?"}' | tee ask.json
+          grep -q '"doc_id":"audit-logs"' ask.json
           curl --fail -N -X POST http://localhost:8000/ask/stream \
             -H 'content-type: application/json' \
             -d '{"question": "How long do I have to request a refund?"}' | tee stream.txt
@@ -46,12 +49,27 @@ jobs:
             -H 'content-type: application/json' \
             -d '{"doc_id": "restart-check", "text": "Added before the restart."}'
           docker restart api
-          curl --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/health | tee health.json
+          curl --fail --retry 60 --retry-delay 1 --retry-all-errors http://localhost:8000/health | tee health.json
           grep -q '"loaded_from":"snapshot"' health.json
           curl --fail -s http://localhost:8000/documents | grep -q restart-check
+      - name: Starts without network access (model is baked in)
+        run: |
+          docker run -d --name offline --network none agentic-ai-lab
+          for i in $(seq 1 60); do
+            docker exec offline python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" && break
+            sleep 1
+          done
+          docker exec offline python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      - name: Slim variant (hashing embedder)
+        run: |
+          docker build --build-arg EMBEDDER=hashing -t agentic-ai-lab:slim .
+          docker run -d --name slim -p 8001:8000 agentic-ai-lab:slim
+          curl --fail --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8001/health | grep -q '"embedder":"hashing-1024"'
       - name: Logs on failure
         if: failure()
-        run: docker logs api
+        run: |
+          docker logs api || true
+          docker logs offline || true
 
   e2e:
     runs-on: ubuntu-latest
